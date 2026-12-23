@@ -1,30 +1,34 @@
-# ADR-001 • One register, local transactions
+# ADR-002 · Offline register and transactional storage
 
-**Accepted for the pilot** · 23 December 2026
+**Status** Accepted for the Desktop 3 pilot, December 2026
 
-## Context
+## Scope
 
-A shop must be able to sell without internet on Ubuntu or Windows. The first installation has one computer. Future installations may have several tills and branches. The owner chose a local browser app.
+Market.Desktop loads embedded HTML, CSS, JavaScript and SVG in a Photino window. The build compiles the same UI modules used by Market.Web. Desktop startup creates no HTTP service. A nonce restricts scripts and a per-window random key accompanies message requests. DesktopSession resolves permissions through IStore on each call. The operator session, unpaid cart and retry identifier live in memory. desktop.json stores language and printer preferences. A file lease prevents a second desktop process on the same store. Legacy web versions must be stopped separately.
 
-## Decision
+## Module boundaries
 
-A loopback-only ASP.NET Core process serves bundled HTML, CSS, JavaScript and SVG files and the JSON API. The browser holds the current cart. Market.Core authorizes operations and owns SQLite storage. Only the first owner setup can initialize the database. The server stores password hashes and keeps sessions in memory.
+| Boundary | Current implementation |
+| --- | --- |
+| Desktop | Program.cs manages the window, lease, export dialogs, printing and restore. DesktopSession.cs dispatches store operations. Thermal.cs frames raster jobs. |
+| Legacy web | Market.Web/Program.cs selects the SQLite store, validates host, origin, request headers and sessions, and exposes the restore command. |
+| Browser | app.js coordinates navigation and events. ui.js and languages.js supply display helpers. register.js, inventory.js, admin.js, reports.js and pdf.js own separate workflows. |
+| Domain contracts | Models.cs and Ports.cs contain storage-neutral records and interfaces. Web handlers use IStore, including IRegister and IInventory. |
+| Transactional operations | Shop implements these contracts across Sales, Catalog, Inventory, Shifts, Accounts and Reports. One operation owns the whole write transaction. |
+| Storage and migrations | Database.cs owns connections, snapshots and recovery. Schema.sql is the original schema, Upgrade.sql migrates from version 1. Both are embedded resources. |
+| Exports | Workbook.cs writes Open XML from an Overview snapshot. The PDF generator renders the current report in the browser, including right-to-left scripts. |
 
-Every sale or return has a unique request ID. A retry with the same user and identical payload returns the existing receipt. Reusing an ID with changed details fails. An immediate SQLite transaction validates prices and quantities, updates stock, inserts a receipt and its lines, and logs stock movements. Any failed line rolls back the entire operation. Product revisions guard against stale stock edits. A return uses the original price and cost and can only cover units still eligible for return.
+## Accounting and invariants
 
-The local receipt number is convenient for lookup. A separate unique ID identifies each transaction and a persistent branch identifier is attached to receipts. These IDs help migration. They do not provide synchronization. The pilot reads the catalog into browser memory and limits initial rendering to 60 products.
+- All cash amounts use whole IQD. Counts are pieces or integer grams. A product's unit cannot change. Prices and costs use pieces or kilograms. Positive line values round halves up. Stock is checked in the transaction and constrained by the database. Outstanding carts do not reserve inventory.
+- A cart has 1–200 distinct lines with up to 10,000 pieces or 1,000 kg per line. A fixed discount is distributed by cumulative gross value and must leave at least one dinar per line. Receipts preserve original unit cost and price, the allocated net amount and extended cost. Refunds allocate cumulative net downward so the final return takes the remaining dinars. Cost and card allocations use cumulative half-up rounding. Refunds cannot exceed the original quantities or refund another refund.
+- The version 1 receipt.cash column now stores total tendered, including the recorded card portion. This preserves the old change constraint. API Cash subtracts card from tendered. Drawer sales sum total minus card, independent of change handed back. Prior sales remain unassigned to shifts.
+- Payment request IDs are unique. Retrying the exact payload for the same operator returns its recorded receipt. A changed payload with the same ID fails. The register cannot recognize a separate sale deliberately submitted with a fresh ID. Purchase orders transition once from Pending to Received or Cancelled. Purchase receipt updates use quantity-weighted average costs, rounded to whole IQD per unit. Product revision checks protect against stale edits.
+- One open shift per employee. The first posting starts a zero-float shift if necessary. Prior-day shifts must be counted and closed. The return operator records the refund on their own shift. Period reports aggregate by the computer's local calendar and use a read transaction for consistency.
+- WAL, synchronous FULL, foreign keys, constrained tables, startup checks and immediate write transactions protect normal operations. Indexes support barcode, receipt, shift, product movement and date lookups. History views limit rows. The catalog and overview still load into memory. Benchmark with the intended catalog size and a realistic sales history.
+- Password and recovery code verification uses ASP.NET Core Identity PasswordHasher. The recovery code is randomly generated, hashed, rotated by the owner and consumed on use. Session tokens are random and stored in process memory. A per-account epoch invalidates sessions on reset or deactivation. Account and role checks also occur within business operations. The audit table rejects ordinary updates and deletions. It does not defend against an administrator who controls the database files.
+- Before migration the original database is copied and verified. Automatic and manual snapshots use the SQLite backup API. Restore accepts only a new or empty destination. An intact file can still represent the wrong store or date, so operators must reconcile the result.
 
-## Alternatives and trade-offs
+## Future database work
 
-| Option | Operational cost and complexity | Suitable scope |
-| --- | --- | --- |
-| Local web app and SQLite | One process and data directory. Printing uses the browser dialog. | One store PC |
-| WPF desktop | Native Windows UI and printer access. Requires a separate Ubuntu interface. | Windows-only tills |
-| Branch service and PostgreSQL | Needs a maintained server, local network, access controls, monitoring and recovery procedures. | Multiple registers |
-
-## Next decisions
-
-1. Pilot on the intended scanner and thermal printer. Verify totals, receipt requirements, power-loss behavior and recovery on a separate machine. Confirm Kurdish and Arabic language, tax, discount and weighed-item needs.
-2. For multiple registers, deploy a branch API with PostgreSQL, encrypted transport and authenticated tills. Keep one authority for local stock and test simultaneous sales and server outages. Plan how tills operate when the branch server fails.
-3. For multiple branches, define ownership of catalog changes, prices, stock and transfers. Introduce a transactional outbox, idempotent consumers, checkpoints and reconciliation. Test duplicate, delayed and reordered messages and long outages before rollout.
-4. Agree on tolerable data loss and recovery time. Add off-device backup scheduling, retention, restore drills and monitoring.
+A future PostgreSQL implementation would implement the same operation-level interfaces and run the same acceptance scenarios. It would need new SQL migrations, constraints, row locking, transaction retries and its own backup strategy. SQLite pragmas, rowid ordering, integer booleans and file-based backups remain in the current implementation. No provider switch or networking is shipped.

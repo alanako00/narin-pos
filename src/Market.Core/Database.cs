@@ -53,81 +53,138 @@ public sealed partial class Shop
         if (OperatingSystem.IsWindows()) Directory.CreateDirectory(directory);
         else Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         file = Path.Combine(directory, "market.db");
-        using var db = Open();
+        using var db = Connect(file);
+        var version = db.Value<long>("PRAGMA user_version");
+        if (version is < 0 or > 2) throw new StoreError("Unsupported database version.");
+        if (version == 0 && db.Value<long>("SELECT COUNT(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'") > 0)
+            throw new StoreError("Unrecognized database.");
+        if (version > 0) Check(db, false);
+        if (version == 1) Snapshot(db, true, prefix: "before-upgrade");
         db.Run("PRAGMA journal_mode=WAL");
         using var tx = db.BeginTransaction();
-        switch (db.Value<long>("PRAGMA user_version"))
-        {
-            case 0:
-                using (var schema = new StreamReader(typeof(Shop).Assembly
-                    .GetManifestResourceStream("Market.Core.Schema.sql")!))
-                    db.Run(schema.ReadToEnd());
-                break;
-            case 1: break;
-            default: throw new StoreError("This database requires a different version of Narin.");
-        }
+        version = db.Value<long>("PRAGMA user_version");
+        if (version == 0) ExecuteScript(db, "Schema");
+        if (version <= 1) ExecuteScript(db, "Upgrade");
+        if (version == 1) Audit(db, null, "Upgrade", "Schema 1 to 2");
         tx.Commit();
+        db.Run("PRAGMA optimize");
     }
 
-    SqliteConnection Open() => Connect(file);
+    static void ExecuteScript(SqliteConnection db, string name)
+    {
+        using var script = new StreamReader(typeof(Shop).Assembly
+            .GetManifestResourceStream($"Market.Core.{name}.sql")!);
+        db.Run(script.ReadToEnd());
+    }
 
-    static SqliteConnection Connect(string path)
+    SqliteConnection Open() => Connect(file, existing: true);
+    static SqliteConnection Connect(string path, bool readOnly = false, bool existing = false)
     {
         var db = new SqliteConnection(new SqliteConnectionStringBuilder
         {
             DataSource = path,
             ForeignKeys = true,
             Pooling = false,
-            DefaultTimeout = 5
+            DefaultTimeout = 8,
+            Mode = readOnly ? SqliteOpenMode.ReadOnly : existing ? SqliteOpenMode.ReadWrite : SqliteOpenMode.ReadWriteCreate
         }.ToString());
         db.Open();
+        db.Run("PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL");
         return db;
     }
 
     T Write<T>(Func<SqliteConnection, T> save)
     {
         using var db = Open();
-        if (db.Value<long>("SELECT COUNT(*) FROM store") != 0)
-            Snapshot(db, false);
-        // BEGIN IMMEDIATE serializes stock checks and all corresponding writes.
+        if (db.Value<long>("SELECT COUNT(*) FROM store") != 0) Snapshot(db, false);
         using var tx = db.BeginTransaction();
         var result = save(db);
         tx.Commit();
         return result;
     }
 
-    public string Backup(string user)
+    static void Check(SqliteConnection db, bool full)
     {
-        using var db = Open();
-        Authorize(db, user, true);
-        return Snapshot(db, true);
+        if (db.Value<string>(full ? "PRAGMA integrity_check" : "PRAGMA quick_check") != "ok" ||
+           db.Value<long>("SELECT COUNT(*) FROM pragma_foreign_key_check") != 0 ||
+           db.Value<long>("PRAGMA user_version") is not (1 or 2))
+            throw new StoreError("Database verification failed.");
+        if (!full) return;
+        if (db.Value<long>("SELECT count(*) FROM store") != 1 ||
+           db.Value<long>("SELECT count(*) FROM employee WHERE manager=1 AND active=1") != 1 ||
+           db.Value<long>("""
+            SELECT count(*) FROM product p WHERE stock<>COALESCE(
+              (SELECT sum(delta) FROM movement m WHERE p.id=m.product),0)
+            """) != 0)
+            throw new StoreError("Invalid store, owner or stock balance.");
+        var amount = db.Value<long>("PRAGMA user_version") == 1 ? "quantity*price" : "net";
+        if (db.Value<long>($"SELECT count(*) FROM receipt r WHERE total<>COALESCE((SELECT SUM({amount}) FROM line WHERE receipt=r.id),0)") != 0)
+            throw new StoreError("Invalid receipt balance.");
     }
 
-    string Snapshot(SqliteConnection db, bool manual)
+    public string Backup(string user, string? folder = null)
+    {
+        using var db = Open();
+        RequireOwner(db, user);
+        if (!string.IsNullOrWhiteSpace(folder))
+        {
+            if (!Path.IsPathFullyQualified(folder) || folder.StartsWith(@"\\") || folder.StartsWith("//") || !Directory.Exists(folder))
+                throw new StoreError("Choose an existing absolute local or USB directory.");
+        }
+        else folder = null;
+        var result = Snapshot(db, true, folder);
+        Audit(db, user, "Backup", Path.GetFileName(result));
+        return result;
+    }
+
+    string Snapshot(SqliteConnection db, bool manual, string? folder = null, string prefix = "manual")
     {
         lock (backupLock)
         {
             var day = Day(Now);
-            var dir = Path.Combine(Path.GetDirectoryName(file)!, "backups");
-            var name = manual ? $"manual-{day}-{Key()}.db" : $"daily-{day}.db";
+            var dir = folder ?? Path.Combine(Path.GetDirectoryName(file)!, "backups");
+            var name = manual ? $"{prefix}-{day}-{Key()}.db" : $"daily-{day}.db";
             var path = Path.Combine(dir, name);
             if (!manual && lastBackupDay == day && File.Exists(path)) return path;
             Directory.CreateDirectory(dir);
-            if (!File.Exists(path))
-            {
-                var temp = path + "." + Key() + ".tmp";
-                using (var copy = Connect(temp))
-                {
-                    db.BackupDatabase(copy);
-                    copy.Run("PRAGMA journal_mode=DELETE");
-                    if (copy.Value<string>("PRAGMA integrity_check") != "ok" ||
-                        copy.Value<long>("SELECT COUNT(*) FROM pragma_foreign_key_check") != 0)
-                        throw new StoreError("Backup verification failed. Check the data folder.");
-                }
-                File.Move(temp, path);
-            }
+            if (!File.Exists(path)) CopyVerified(db, path);
+            else { using var old = Connect(path, true); Check(old, true); }
             if (!manual) lastBackupDay = day;
             return path;
         }
+    }
+
+    static void CopyVerified(SqliteConnection db, string path)
+    {
+        var tmp = path + "." + Key() + ".tmp";
+        try
+        {
+            using (var copy = Connect(tmp))
+            {
+                db.BackupDatabase(copy);
+                copy.Run("PRAGMA journal_mode=DELETE");
+                Check(copy, true);
+            }
+            using (var check = Connect(tmp, true)) Check(check, true);
+            File.Move(tmp, path, false);
+        }
+        finally { if (File.Exists(tmp)) File.Delete(tmp); }
+    }
+
+    // Restore to a separate location so that a failed recovery cannot overwrite a live till.
+    public static Shop Restore(string source, string target)
+    {
+        if (!File.Exists(source) || (Directory.Exists(target) && Directory.EnumerateFileSystemEntries(target).Any()))
+            throw new StoreError("Choose an existing backup and an empty recovery folder.");
+        using var input = Connect(source, true);
+        Check(input, true);
+        if (OperatingSystem.IsWindows()) Directory.CreateDirectory(target);
+        else Directory.CreateDirectory(target, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        CopyVerified(input, Path.Combine(target, "market.db"));
+        var shop = new Shop(target);
+        using var db = shop.Open();
+        Check(db, true);
+        shop.Audit(db, null, "Restore", "Verified snapshot restored");
+        return shop;
     }
 }

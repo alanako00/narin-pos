@@ -5,11 +5,28 @@ using System.Threading.RateLimiting;
 using Market.Core;
 using Microsoft.Data.Sqlite;
 
-const string host = "127.0.0.1:5278";
-const string url = "http://" + host;
+if (args.Length > 0 && args[0] == "--restore")
+{
+    if (args.Length != 3) { Console.Error.WriteLine("Usage: Market.Web --restore backup.db empty-folder"); Environment.ExitCode = 2; return; }
+    try
+    {
+        Shop.Restore(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]));
+        Console.WriteLine("Backup verified and restored to " + Path.GetFullPath(args[2]));
+    }
+    catch (Exception ex) { Console.Error.WriteLine("Restore failed. " + ex.Message); Environment.ExitCode = 1; }
+    return;
+}
+var port = int.TryParse(Environment.GetEnvironmentVariable("NARIN_PORT"), out var custom) && custom is >= 1024 and <= 65535 ? custom : 5278;
+var host = $"127.0.0.1:{port}";
+var url = "http://" + host;
 const string cookie = "narin.session";
 var builder = WebApplication.CreateBuilder(args);
-builder.WebHost.UseUrls(url).ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 128 * 1024);
+builder.WebHost.ConfigureKestrel(k =>
+{
+    k.Configure(new ConfigurationBuilder().Build());
+    k.Listen(System.Net.IPAddress.Loopback, port);
+    k.Limits.MaxRequestBodySize = 128 * 1024;
+});
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = 429;
@@ -18,8 +35,20 @@ builder.Services.AddRateLimiter(options =>
 });
 var folder = Environment.GetEnvironmentVariable("NARIN_DATA") ??
     Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NarinPOS");
-var shop = new Shop(Path.GetFullPath(folder));
-var sessions = new ConcurrentDictionary<string, (string User, DateTime Expires)>();
+// Refuse to migrate an older store while another register owns this port.
+try
+{
+    using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, port);
+    probe.Start();
+}
+catch (System.Net.Sockets.SocketException)
+{
+    Console.Error.WriteLine($"The register port {port} is in use. Close the other instance before upgrading.");
+    Environment.ExitCode = 1;
+    return;
+}
+IStore shop = new Shop(Path.GetFullPath(folder));
+var sessions = new ConcurrentDictionary<string, (string User, int Epoch, DateTime Expires)>();
 var app = builder.Build();
 app.Use(async (ctx, next) =>
 {
@@ -34,10 +63,20 @@ app.Use(async (ctx, next) =>
         res.StatusCode = 403;
         return;
     }
-    var session = req.Cookies[cookie] ?? "";
-    if (sessions.TryGetValue(session, out var s) && s.Expires > DateTime.UtcNow)
-        ctx.Items["user"] = s.User;
-    try { await next(); }
+    try
+    {
+        var session = req.Cookies[cookie] ?? "";
+        if (sessions.TryGetValue(session, out var s) && s.Expires > DateTime.UtcNow)
+        {
+            try
+            {
+                if (shop.Me(s.User).Epoch == s.Epoch) ctx.Items["user"] = s.User;
+                else sessions.TryRemove(session, out _);
+            }
+            catch (UnauthorizedAccessException) { sessions.TryRemove(session, out _); }
+        }
+        await next();
+    }
     catch (UnauthorizedAccessException)
     {
         res.StatusCode = ctx.Items.ContainsKey("user") ? 403 : 401;
@@ -53,7 +92,12 @@ app.Use(async (ctx, next) =>
         res.StatusCode = 409;
         await res.WriteAsJsonAsync(new { error = "That barcode or account or supplier name is already in use." });
     }
-    catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException && !res.HasStarted)
+    catch (SqliteException ex) when (ex.SqliteErrorCode == 19)
+    {
+        res.StatusCode = 409;
+        await res.WriteAsJsonAsync(new { error = "Duplicate or invalid record. Refresh and check the original transaction." });
+    }
+    catch (Exception ex) when (ex is SqliteException or IOException && !res.HasStarted)
     {
         app.Logger.LogError(ex, "Storage operation failed");
         res.StatusCode = 503;
@@ -78,7 +122,7 @@ IResult SignIn(HttpContext ctx, Staff employee)
     foreach (var stale in sessions.Where(x => x.Value.Expires <= DateTime.UtcNow))
         sessions.TryRemove(stale.Key, out _);
     var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-    sessions[token] = (employee.Id, DateTime.UtcNow.AddHours(8));
+    sessions[token] = (employee.Id, employee.Epoch, DateTime.UtcNow.AddHours(8));
     ctx.Response.Cookies.Append(cookie, token, new CookieOptions
     {
         HttpOnly = true,
@@ -96,17 +140,22 @@ app.MapGet("/api/state", (HttpContext ctx) =>
         try { current = shop.Me(id); }
         catch (UnauthorizedAccessException) { SignOut(ctx); }
     }
-    return new { store = shop.StoreName(), user = current };
+    return new { store = shop.StoreName(), user = current, today = DateTime.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) };
 });
 app.MapPost("/api/setup", (HttpContext ctx, Setup input) => SignIn(ctx, shop.Initialize(input))).RequireRateLimiting("login");
 app.MapPost("/api/login", (HttpContext ctx, Login input) => SignIn(ctx, shop.SignIn(input))).RequireRateLimiting("login");
-app.MapPost("/api/logout", (HttpContext ctx) => { SignOut(ctx); return Results.Ok(); });
+app.MapPost("/api/logout", (HttpContext ctx) =>
+{
+    SignOut(ctx);
+    if (ctx.Items["user"] is string id) shop.SignOut(id);
+    return Results.Ok();
+});
 app.MapGet("/api/products", (HttpContext ctx) => shop.Catalog(User(ctx)));
 app.MapPost("/api/products", (HttpContext ctx, Product p) => new { id = shop.SaveProduct(User(ctx), p) });
 app.MapGet("/api/suppliers", (HttpContext ctx) => shop.Suppliers(User(ctx)));
 app.MapPost("/api/suppliers", (HttpContext ctx, Supplier s) => new { id = shop.SaveSupplier(User(ctx), s) });
 app.MapGet("/api/team", (HttpContext ctx) => shop.Team(User(ctx)));
-app.MapPost("/api/team", (HttpContext ctx, Login input) => shop.AddCashier(User(ctx), input));
+app.MapPost("/api/team", (HttpContext ctx, StaffInput input) => shop.AddStaff(User(ctx), input));
 app.MapPost("/api/team/{id}/{active:bool}", (HttpContext ctx, string id, bool active) =>
 {
     var changed = shop.SetActive(User(ctx), id, active);
@@ -118,7 +167,24 @@ app.MapGet("/api/receipts", (HttpContext ctx, long? number) => shop.History(User
 app.MapGet("/api/receipts/{id}", (HttpContext ctx, string id) => shop.Details(User(ctx), id));
 app.MapPost("/api/pay", (HttpContext ctx, Payment p) => shop.Pay(User(ctx), p));
 app.MapGet("/api/reports/{month}", (HttpContext ctx, string month) => shop.Report(User(ctx), month));
-app.MapPost("/api/backup", (HttpContext ctx) => new { path = shop.Backup(User(ctx)) });
+app.MapPost("/api/backup", (HttpContext ctx, Destination? input) => new { path = shop.Backup(User(ctx), input?.Folder) });
+app.MapPost("/api/recovery-code", (HttpContext ctx, Credentials input) => new { code = shop.RecoveryCode(User(ctx), input.Current) }).RequireRateLimiting("login");
+app.MapPost("/api/recover", (Reset input) => shop.Recover(input)).RequireRateLimiting("login");
+app.MapPost("/api/password/{id}", (HttpContext ctx, string id, Credentials input) => shop.ChangePassword(User(ctx), id, input)).RequireRateLimiting("login");
+app.MapGet("/api/audit", (HttpContext ctx, long? before) => shop.Log(User(ctx), before ?? long.MaxValue));
+app.MapGet("/api/movements", (HttpContext ctx, string? product, int? offset) => shop.Movements(User(ctx), product, offset ?? 0));
+app.MapPost("/api/rename", (HttpContext ctx, Rename input) => new { changed = shop.RenameGroup(User(ctx), input) });
+app.MapGet("/api/orders", (HttpContext ctx, int? offset) => shop.Orders(User(ctx), offset ?? 0));
+app.MapPost("/api/orders", (HttpContext ctx, Order input) => new { number = shop.OrderStock(User(ctx), input) });
+app.MapPost("/api/orders/{id}/{receive:bool}", (HttpContext ctx, string id, bool receive) => shop.FinishOrder(User(ctx), id, receive));
+app.MapGet("/api/shifts", (HttpContext ctx) => shop.Shifts(User(ctx)));
+app.MapPost("/api/shifts/open", (HttpContext ctx, Count input) => new { id = shop.StartShift(User(ctx), input.Amount) });
+app.MapPost("/api/shifts/close", (HttpContext ctx, CloseCount input) => shop.CloseShift(User(ctx), input));
+app.MapPost("/api/expenses", (HttpContext ctx, Expense input) => shop.Spend(User(ctx), input));
+app.MapGet("/api/overview/{period}", (HttpContext ctx, string period) => shop.Overview(User(ctx), period));
+app.MapGet("/api/excel/{period}", (HttpContext ctx, string period) => Results.File(
+    Workbook.Export(shop.Overview(User(ctx), period), period),
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"Narin-{period}.xlsx"));
 
 if (args.Contains("--open"))
     app.Lifetime.ApplicationStarted.Register(() =>

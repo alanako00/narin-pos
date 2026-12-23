@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>NarinPOS</AssemblyName>
+    <Product>Narin POS</Product>
+    <ApplicationIcon>narin.ico</ApplicationIcon>
+    <Version>3.0.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Market.Core/Market.Core.csproj" />
+    <PackageReference Include="Photino.NET" Version="4.0.16" />
+  </ItemGroup>
+  <ItemGroup>
+    <DesktopSource Include="../Market.Web/wwwroot/*;build.cjs;package-lock.json" />
+    <EmbeddedResource Include="obj/desktop.html" LogicalName="desktop.html" />
+    <None Include="narin.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="BundleDesktop" BeforeTargets="PrepareForBuild" Inputs="@(DesktopSource)" Outputs="obj/desktop.html">
+    <Exec Command="node build.cjs" />
+  </Target>
+</Project>

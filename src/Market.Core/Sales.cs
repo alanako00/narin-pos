@@ -1,26 +1,28 @@
 using Microsoft.Data.Sqlite;
 using System.Text.Json;
-using System.Globalization;
 
 namespace Market.Core;
 
 public sealed partial class Shop
 {
     const string Headers = """
-        SELECT r.number,r.id,e.name,r.occurred,r.total,r.cash,o.number
+        SELECT r.number,r.id,e.name,r.occurred,r.total,r.cash-r.card,o.number,r.discount,r.card,
+        COALESCE((SELECT SUM(total) FROM receipt f WHERE f.original=r.id),0),
+        COALESCE((SELECT SUM(card) FROM receipt f WHERE f.original=r.id),0)
         FROM receipt r JOIN employee e ON e.id=r.employee
         LEFT JOIN receipt o ON o.id=r.original
         """;
 
     static Receipt Header(SqliteDataReader r) => new(r.GetInt64(0), r.GetString(1), r.GetString(2),
-        r.GetString(3), r.GetInt64(4), r.GetInt64(5), r.IsDBNull(6) ? null : r.GetInt64(6));
+        r.GetString(3), r.GetInt64(4), r.GetInt64(5), r.IsDBNull(6) ? null : r.GetInt64(6),
+        null, r.GetInt64(7), r.GetInt64(8), r.GetInt64(9), r.GetInt64(10));
 
     public List<Receipt> History(string user, long? number = null)
     {
         using var db = Open();
         Authorize(db, user);
-        return db.Query(Headers + " WHERE (@p0 IS NULL OR r.number=@p0) ORDER BY r.number DESC LIMIT 100",
-            Header, number);
+        return number == null ? db.Query(Headers + " ORDER BY r.number DESC LIMIT 100", Header)
+            : db.Query(Headers + " WHERE r.number=@p0", Header, number);
     }
 
     public Receipt Details(string user, string id)
@@ -34,27 +36,78 @@ public sealed partial class Shop
     {
         var receipt = db.Query(Headers + " WHERE r.id=@p0", Header, id).SingleOrDefault()
             ?? throw new StoreError("Receipt not found.");
-        var lines = db.Query("""
-            SELECT a.product,a.name,a.barcode,a.quantity,a.price,COALESCE((
-                SELECT SUM(b.quantity) FROM receipt f JOIN line b ON f.id=b.receipt
-                WHERE f.original=a.receipt AND b.product=a.product
-            ),0)
-            FROM line a WHERE a.receipt=@p0 ORDER BY a.rowid
+        var items = db.Query("""
+            SELECT a.product,a.name,a.barcode,a.quantity,a.price,COALESCE(SUM(b.quantity),0),
+              a.net,p.weighted,COALESCE(SUM(b.net),0)
+            FROM line a JOIN product p ON p.id=a.product
+            LEFT JOIN receipt f ON f.original=a.receipt
+            LEFT JOIN line b ON b.receipt=f.id AND b.product=a.product
+            WHERE a.receipt=@p0 GROUP BY a.rowid ORDER BY a.rowid
             """, r => new SoldItem(r.GetString(0), r.GetString(1), r.GetString(2), r.GetInt32(3),
-                r.GetInt64(4), r.GetInt32(5)), id);
-        return receipt with { Items = lines };
+                    r.GetInt64(4), r.GetInt32(5), r.GetInt64(6), r.GetBoolean(7), r.GetInt64(8)), id);
+        return receipt with { Items = items };
     }
 
-    record Entry(string Id, string Name, string Barcode, int Quantity, long Price, long Cost);
+    record Entry(string Id, string Name, string Barcode, int Quantity, long Price, long Cost, long Net, long Basis);
+
+    static long Round(decimal amount, long divisor) => (long)Math.Round(amount / divisor, 0, MidpointRounding.AwayFromZero);
+    static long Prorate(long total, long part, long whole) => Round((decimal)total * part, whole);
+
+    static Entry PriceLine(SqliteConnection db, Item item, string today)
+    {
+        var x = db.Query("SELECT name,barcode,price,cost,weighted,expiry FROM product WHERE id=@p0",
+            r => (Name: r.GetString(0), Barcode: r.GetString(1), Price: r.GetInt64(2), Cost: r.GetInt64(3),
+            Weighted: r.GetBoolean(4), Expiry: r.IsDBNull(5) ? null : r.GetString(5)), item.Id).SingleOrDefault();
+        if (x.Name == null) throw new StoreError("Product not found.");
+        if (x.Price != item.Price) throw new StoreError("Price changed. Refresh and review the sale.");
+        if (x.Expiry != null && string.CompareOrdinal(x.Expiry, today) < 0) throw new StoreError("Cannot sell expired stock.");
+        if (!x.Weighted && item.Quantity > 10000) throw new StoreError("Maximum 10,000 units per line.");
+        var scale = x.Weighted ? 1000 : 1;
+        var gross = Round(x.Price * item.Quantity, scale);
+        if (gross == 0) throw new StoreError("Increase quantity to at least 1 IQD.");
+        return new(item.Id, x.Name, x.Barcode, item.Quantity, x.Price, x.Cost, gross, Round(x.Cost * item.Quantity, scale));
+    }
+
+    // Cumulative allocation makes repeated partial returns add up to the original sale.
+    static Entry ReturnLine(SqliteConnection db, Item item, Receipt original)
+    {
+        var sold = original.Items!.SingleOrDefault(x => x.Id == item.Id);
+        if (sold == null || item.Quantity > sold.Quantity - sold.Returned || item.Price != sold.Price)
+            throw new StoreError("Refund exceeds the remaining quantity on the receipt.");
+        var prior = db.Query("SELECT cost,basis FROM line WHERE product=@p0 AND receipt=@p1",
+            r => (Cost: r.GetInt64(0), Basis: r.GetInt64(1)), item.Id, original.Id).Single();
+        var q = sold.Returned + item.Quantity;
+        // Reserve the last dinar until all of a very small weighted line is returned.
+        var net = (long)((decimal)sold.Net * q / sold.Quantity) - sold.Refunded;
+        var basis = Prorate(prior.Basis, q, sold.Quantity) - Prorate(prior.Basis, sold.Returned, sold.Quantity);
+        return new(item.Id, sold.Name, sold.Barcode, item.Quantity, sold.Price, prior.Cost, net, basis);
+    }
+
+    static void Discount(List<Entry> items, long discount)
+    {
+        if (discount == 0) return;
+        var gross = items.Sum(x => x.Net);
+        if (discount < 0 || discount >= gross) throw new StoreError("Discount must be smaller than the total.");
+        long accrued = 0, allocated = 0;
+        for (int i = 0; i < items.Count; i++)
+        {
+            var line = items[i];
+            accrued += line.Net;
+            var share = Prorate(discount, accrued, gross);
+            items[i] = line with { Net = line.Net - (share - allocated) };
+            if (items[i].Net < 1) throw new StoreError("Discount leaves a line below 1 IQD.");
+            allocated = share;
+        }
+    }
 
     public Receipt Pay(string user, Payment payment) => Write(db =>
     {
         var refund = payment.Original != null;
         Authorize(db, user, refund);
         if (payment.Id == Guid.Empty || payment.Items is not { Length: > 0 and <= 200 } ||
-            payment.Items.Any(i => i == null || i.Quantity is < 1 or > 10000 || string.IsNullOrEmpty(i.Id)) ||
-            payment.Items.DistinctBy(i => i.Id).Count() != payment.Items.Length)
-            throw new StoreError("Use 1 to 200 distinct products and 1 to 10,000 units each.");
+           payment.Items.Any(i => i == null || i.Quantity is < 1 or > 1000000 || string.IsNullOrWhiteSpace(i.Id)) ||
+           payment.Items.DistinctBy(x => x.Id).Count() != payment.Items.Length)
+            throw new StoreError("Check product quantities and duplicates.");
         var id = payment.Id.ToString("N");
         var request = JsonSerializer.Serialize(new { user, payment });
         var previous = db.Value<string>("SELECT request FROM receipt WHERE id=@p0", id);
@@ -63,78 +116,39 @@ public sealed partial class Shop
             if (previous != request) throw new StoreError("This payment reference has already been used.");
             return Details(db, id);
         }
-
-        var original = refund ? Details(db, payment.Original!) : null;
-        if (original?.Original != null) throw new StoreError("Only a sale can be refunded.");
-        var entries = new List<Entry>();
-        foreach (var item in payment.Items)
-        {
-            var entry = db.Query("""
-                SELECT id,name,barcode,price,cost FROM product WHERE id=@p0
-                """, r => new Entry(r.GetString(0), r.GetString(1), r.GetString(2), item.Quantity,
-                    r.GetInt64(3), r.GetInt64(4)), item.Id).SingleOrDefault()
-                ?? throw new StoreError("Product not found.");
-            if (original != null)
-            {
-                var sold = original.Items!.SingleOrDefault(x => x.Id == item.Id);
-                if (sold == null || item.Quantity > sold.Quantity - sold.Returned)
-                    throw new StoreError("Refund exceeds the remaining quantity on the receipt.");
-                entry = entry with
-                {
-                    Name = sold.Name,
-                    Barcode = sold.Barcode,
-                    Price = sold.Price,
-                    Cost = db.Value<long>("SELECT cost FROM line WHERE product=@p0 AND receipt=@p1",
-                        item.Id, original.Id)
-                };
-            }
-            if (entry.Price != item.Price)
-                throw new StoreError("Price changed. Refresh and review the sale.");
-            entries.Add(entry);
-        }
-
-        var total = entries.Sum(x => x.Quantity * x.Price);
-        var cash = refund ? total : payment.Cash;
-        if (cash < total || cash > 1_000_000_000_000_000)
-            throw new StoreError("Check the cash received. It must cover the total.");
         var now = Now;
+        var original = refund ? Details(db, payment.Original!) : null;
+        if (original?.Original != null || (refund && (payment.Discount != 0 || payment.Card != 0)))
+            throw new StoreError("Refunds must use the original sale.");
+        var lines = payment.Items.Select(x => original == null ? PriceLine(db, x, Day(now)) : ReturnLine(db, x, original)).ToList();
+        Discount(lines, payment.Discount);
+        var total = lines.Sum(x => x.Net);
+        if (total <= 0) throw new StoreError("Combine small returns into one refund worth at least 1 IQD.");
+        var card = original == null ? payment.Card :
+            Prorate(original.Card, original.Refunded + total, original.Total) - original.CardRefunded;
+        var cash = refund ? total - card : payment.Cash;
+        if (card < 0 || card > total || cash < total - card || cash > 1000000000000000)
+            throw new StoreError("Check cash and card amounts.");
+        var shift = EnsureShift(db, user, now);
         db.Run("""
-            INSERT INTO receipt(id,branch,employee,original,occurred,day,total,cash,request)
-            SELECT @p0,branch,@p1,@p2,@p3,@p4,@p5,@p6,@p7 FROM store
-            """, id, user, payment.Original, now.ToString("O"), Day(now), total, cash, request);
-        foreach (var x in entries)
+            INSERT INTO receipt(id,branch,employee,original,occurred,day,total,cash,request,shift_id,discount,card)
+            SELECT @p0,branch,@p1,@p2,@p3,@p4,@p5,@p6,@p7,@p8,@p9,@p10 FROM store
+            """, id, user, payment.Original, now.ToString("O"), Day(now), total, cash + card, request, shift, payment.Discount, card);
+        foreach (var x in lines)
         {
             var delta = refund ? x.Quantity : -x.Quantity;
             if (db.Run("""
                 UPDATE product SET stock=stock+@p0,revision=revision+1
                 WHERE id=@p1 AND stock+@p0 BETWEEN 0 AND 1000000
-                """, delta, x.Id) != 1)
-                throw new StoreError($"Check available stock for {x.Name}.");
-            db.Run("INSERT INTO line VALUES(@p0,@p1,@p2,@p3,@p4,@p5,@p6)",
-                id, x.Id, x.Name, x.Barcode, x.Quantity, x.Price, x.Cost);
+                """, delta, x.Id) != 1) throw new StoreError($"Check available stock for {x.Name}.");
+            db.Run("""
+                INSERT INTO line(receipt,product,name,barcode,quantity,price,cost,net,basis)
+                VALUES(@p0,@p1,@p2,@p3,@p4,@p5,@p6,@p7,@p8)
+                """, id, x.Id, x.Name, x.Barcode, x.Quantity, x.Price, x.Cost, x.Net, x.Basis);
             Move(db, user, x.Id, delta, refund ? "Return" : "Sale", id);
         }
-        return Details(db, id);
+        var result = Details(db, id);
+        Audit(db, user, refund ? "Refund" : "Sale", $"#{result.Number} · {total} IQD · {payment.Discount} off");
+        return result;
     });
-
-    public List<Summary> Report(string user, string month)
-    {
-        using var db = Open();
-        Authorize(db, user, true);
-        if (!DateOnly.TryParseExact(month + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture,
-            DateTimeStyles.None, out _)) throw new StoreError("Choose a month.");
-        return db.Query("""
-            WITH transactions AS (
-                SELECT r.id,r.day,r.original,r.total,SUM(l.quantity*l.cost) cost
-                FROM receipt r JOIN line l ON l.receipt=r.id
-                WHERE r.day BETWEEN @p0 AND @p1 GROUP BY r.id
-            )
-            SELECT day, SUM(original IS NULL),
-                SUM(CASE WHEN original IS NULL THEN total ELSE 0 END),
-                SUM(CASE WHEN original IS NOT NULL THEN total ELSE 0 END),
-                SUM(CASE WHEN original IS NULL THEN cost ELSE -cost END)
-            FROM transactions GROUP BY day ORDER BY day DESC
-            """, r => new Summary(r.GetString(0), r.GetInt32(1), r.GetInt64(2), r.GetInt64(3), r.GetInt64(4)),
-            month + "-01", month + "-31");
-    }
 }

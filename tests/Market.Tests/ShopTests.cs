@@ -70,6 +70,7 @@ public sealed class ShopTests : IDisposable
         var p = Milk;
         var sale = shop.Pay(owner, Sale(p, 3));
         shop.SaveProduct(owner, Milk with { Price = 9999, Cost = 8000 });
+        shop.CloseShift(owner, new(shop.Shifts(owner).Single().Id, sale.Total));
         clock.Now = clock.Now.AddMinutes(2);
         var ret = Sale(p, 2) with { Original = sale.Id };
         var result = shop.Pay(owner, ret);

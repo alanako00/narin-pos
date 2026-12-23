@@ -1,0 +1,120 @@
+using System.Globalization;
+using System.Text.Json;
+using Market.Core;
+
+namespace Market.Desktop;
+
+// The desktop register has one in-memory operator. No credentials, session cookies
+// or store paths are supplied by a web server. All mutations call the same IStore.
+public sealed class DesktopSession(IStore store, TimeProvider? time = null)
+{
+    readonly TimeProvider clock = time ?? TimeProvider.System;
+    static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    readonly Queue<DateTimeOffset> attempts = new();
+    Staff? current;
+    DateTimeOffset expires;
+
+    Staff? Current()
+    {
+        if (current == null) return null;
+        if (clock.GetUtcNow() < expires)
+        {
+            try
+            {
+                var staff = store.Me(current.Id);
+                if (staff.Epoch == current.Epoch) return staff;
+            }
+            catch (UnauthorizedAccessException) { }
+        }
+        current = null;
+        return null;
+    }
+
+    public Staff RequireUser() => Current() ?? throw new SessionExpiredException();
+    public Staff RequireOwner()
+    {
+        var user = RequireUser();
+        if (!user.Owner) throw new UnauthorizedAccessException();
+        return user;
+    }
+
+    void LimitLogins()
+    {
+        var now = clock.GetUtcNow();
+        while (attempts.TryPeek(out var at) && at <= now.AddMinutes(-1)) attempts.Dequeue();
+        if (attempts.Count >= 12) throw new StoreError("Too many attempts. Try again in a minute.");
+        attempts.Enqueue(now);
+    }
+
+    public object Handle(string path, JsonElement data = default)
+    {
+        var parts = path.Split('?', 2);
+        var route = parts[0].Split('/');
+        var query = new Dictionary<string, string>();
+        if (parts.Length == 2)
+        {
+            foreach (var pair in parts[1].Split('&'))
+            {
+                var keyValue = pair.Split('=', 2);
+                if (keyValue.Length == 2) query[keyValue[0]] = Uri.UnescapeDataString(keyValue[1]);
+            }
+        }
+        long? Number(string name) => long.TryParse(query.GetValueOrDefault(name),out var n) ? n : null;
+        int Offset() => (int)Math.Clamp(Number("offset") ?? 0, 0, int.MaxValue);
+        var read = data.ValueKind == JsonValueKind.Undefined;
+        T Input<T>() => data.Deserialize<T>(Json) ?? throw new StoreError("Invalid input.");
+
+        if (path == "state" && read)
+            return new { store = store.StoreName(), user = Current(), today = clock.GetLocalNow().ToString("yyyy-MM-dd",CultureInfo.InvariantCulture) };
+        if (path is "login" or "setup" or "recover" or "recovery-code" || route[0]=="password") LimitLogins();
+        if (path == "recover") return store.Recover(Input<Reset>());
+        if (path is "login" or "setup")
+        {
+            current = path == "setup" ? store.Initialize(Input<Setup>()) : store.SignIn(Input<Login>());
+            expires = clock.GetUtcNow().AddHours(8);
+            return current;
+        }
+        if (path == "logout")
+        {
+            var active = Current();
+            current = null;
+            if (active != null) store.SignOut(active.Id);
+            return true;
+        }
+        var user = RequireUser().Id;
+        return route switch
+        {
+            ["products"] when read => store.Catalog(user),
+            ["products"] => new { id = store.SaveProduct(user,Input<Product>()) },
+            ["suppliers"] when read => store.Suppliers(user),
+            ["suppliers"] => new { id = store.SaveSupplier(user,Input<Supplier>()) },
+            ["team"] when read => store.Team(user),
+            ["team"] => store.AddStaff(user,Input<StaffInput>()),
+            ["team",var employee,var flag] when bool.TryParse(flag,out var active) =>
+                new { changed = store.SetActive(user,employee,active) },
+            ["receipts"] => store.History(user,Number("number")),
+            ["receipts",var id] => store.Details(user,id),
+            ["pay"] => store.Pay(user,Input<Payment>()),
+            ["overview",var period] => store.Overview(user,period),
+            ["reports",var period] => store.Report(user,period),
+            ["backup"] => new { path = store.Backup(user,Input<Destination>().Folder) },
+            ["recovery-code"] => new { code = store.RecoveryCode(user,Input<Credentials>().Current) },
+            ["password",var target] => store.ChangePassword(user,target,Input<Credentials>()),
+            ["audit"] => store.Log(user,Number("before") ?? long.MaxValue),
+            ["rename"] => new { changed=store.RenameGroup(user,Input<Rename>()) },
+            ["movements"] => store.Movements(user,query.GetValueOrDefault("product"),Offset()),
+            ["orders"] when read => store.Orders(user,Offset()),
+            ["orders"] => new { number=store.OrderStock(user,Input<Order>()) },
+            ["orders",var order,var flag] when bool.TryParse(flag,out var receive) => store.FinishOrder(user,order,receive),
+            ["shifts"] => store.Shifts(user),
+            ["shifts","open"] => new { id=store.StartShift(user,Input<Count>().Amount) },
+            ["shifts","close"] => store.CloseShift(user,Input<CloseCount>()),
+            ["expenses"] => store.Spend(user,Input<Expense>()),
+            _ => throw new StoreError("Unknown desktop action.")
+        };
+    }
+
+    public byte[] Excel(string period) => Workbook.Export(store.Overview(RequireUser().Id,period),period);
+}
+
+public sealed class SessionExpiredException : Exception { }

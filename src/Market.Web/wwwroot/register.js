@@ -1,0 +1,171 @@
+import {directPrint} from "./thermal.js";
+import {desktop,prefs,transient,persist,setCart} from './platform.js';
+import {$,state as s,t,esc,btn,tool,icon,fmt,money,stamp,serial,units,qty,rawQty,lineValue,id,num,tick,select,dialog,notify,api,search,matches,expired,find,table} from './ui.js';
+import {picture} from './art.js';
+
+let receipt;
+const total=()=>s.cart.reduce((v,x)=>v+lineValue(x.quantity,x.price,x),0);
+const available=p=>Math.min(p.stock,p.weighted?1000000:10000);
+export function checkout(){
+  const options=['',...new Set(s.products.map(p=>p.category))];
+  $('#view').innerHTML=`<div class="checkout"><section class="shelf">
+    ${search('Search products or scan a barcode')}
+    <div class="chips">${options.map((x,i)=>btn('category:'+i,esc(x||t('All products')),x===s.category?'selected':'')).join('')}</div>
+    <div id="grid"></div></section><section class="panel cart" id="cart"></section></div>`;
+  grid();basket();$('#search').focus({preventScroll:true});
+}
+export function grid(){
+  const cards=s.products.filter(p=>matches(p)&&(!s.category||p.category===s.category));
+  $('#grid').innerHTML=cards.slice(0,s.limit).map(p=>{
+    const tag=expired(p)?'Expired':!p.stock?'Sold out':p.stock<=p.minimum?'Low stock':'';
+    return btn('add:'+p.id,`<div class="image ${esc(p.art)}">${picture(p.art)}
+      ${tag?`<small class="tag">${t(tag)}</small>`:''}</div>
+      <strong>${esc(p.name)}</strong><div><b>${money(p.price)}${p.weighted?' / '+t('kg'):''}</b><span>${icon('plus',16)}</span></div>`,
+      'product',p.stock&&!expired(p)?'':'disabled');
+  }).join('')||`<div class="empty">${icon('Inventory',40)}<h3>${t(s.products.length?'No matches':'Your shelves are empty')}</h3>
+    ${!s.products.length&&s.user.manager?btn('product','Add first product','primary'):''}</div>`;
+  if(cards.length>s.limit)$('#grid').insertAdjacentHTML('beforeend',btn('more','Show more products','secondary'));
+}
+function setQuantity(p,q){
+  if(q>available(p)||expired(p))return notify('No more units available.');
+  const line=s.cart.find(x=>x.id===p.id);
+  if(line)line.quantity=q;else if(q>0)s.cart.push({...p,quantity:q});
+  s.cart=s.cart.filter(x=>x.quantity>0);
+  basket();$('#search').focus({preventScroll:true});
+}
+function adjust(key,delta){
+  const p=find(key);
+  const line=s.cart.find(x=>x.id===key);
+  if(!p||expired(p)||!p.stock)return notify('No more units available.');
+  if(p.weighted&&delta>0){
+    dialog(p.name,num('Weight (kg)','weight',line?.quantity/1000||'',0.001,available(p)/1000,0.001)+
+      `<div class="between">${money(p.price)} / ${t('kg')}<b id="weightTotal"></b></div>`,'weight','Set weight');
+    $('#weight').dataset.product=key;
+    const input=$('[name=weight]');
+    input.oninput=()=>$('#weightTotal').textContent=money(lineValue(rawQty(input.value,p),p.price,p));
+    input.oninput();input.focus();input.select();
+    return;
+  }
+  setQuantity(p,p.weighted?0:(line?.quantity||0)+delta);
+}
+function basket(){
+  setCart(!!s.cart.length);
+  const count=s.cart.reduce((n,x)=>n+(x.weighted?1:x.quantity),0);
+  $('#cart').innerHTML=`<div class="between"><h2>${t('Current sale')} <em>${count}</em></h2>${s.cart.length?tool('clear','trash','Clear sale'):''}</div>
+    <div class="lines">${s.cart.map(x=>`<div class="line"><div class="between"><strong>${esc(x.name)}</strong><b>${fmt(lineValue(x.quantity,x.price,x))}</b></div>
+    <div class="between"><small>${money(x.price)} / ${t(x.weighted?'kg':'item')}</small><div class="step">${tool('down:'+x.id,x.weighted?'trash':'minus','Remove one')}${units(x.quantity,x)}${tool('add:'+x.id,x.weighted?'edit':'plus',x.weighted?'Set weight':'Add one')}</div></div></div>`).join('')||
+    `<div class="empty"><div class="round">${icon('basket',38)}</div><h3>${t('No items yet')}</h3>${t('Scan a barcode or select a product')}</div>`}</div>
+    <div class="totals"><div class="between muted">${t('Items')} <span>${count}</span></div><div class="between"><h2>${t('Total')}</h2><h2>${money(total())}</h2></div>
+    <button class="primary" data-do="charge" ${count?'':'disabled'}>${icon('cash',21)} ${t('Take payment')}</button>
+    <div class="keys"><kbd>F2</kbd> ${t('Search')} <kbd>F4</kbd> ${t('Payment')}</div></div>`;
+}
+function charge(){
+  if(!s.cart.length)return;
+  dialog('Payment',`<div class="summary">${t('Total due')}<h1 id="due">${money(total())}</h1></div>
+    <div class="pair">${num('Discount (IQD)','discount',0,0,total()-1)}${num('Card (IQD)','card',0,0,total())}</div>
+    ${num('Cash received (IQD)','cash',total(),0,1000000000000000)}
+    <div class="between"><strong>${t('Change')}</strong><strong id="change">${money(0)}</strong></div>
+    ${desktop?select('Printer',[['dialog',t('Print dialog')],['384','ESC/POS · 384 dots · '+t('Default printer')],['576','ESC/POS · 576 dots · '+t('Default printer')]],prefs.printer):''}
+    ${tick('print',desktop?'Print after payment':'Open print dialog after payment',prefs.print==='yes')}
+    ${s.active?'':`<small>${t('This payment opens a shift with zero starting cash.')}</small>`}`,'charge','Complete sale');
+  const cash=$('[name=cash]'),card=$('[name=card]'),discount=$('[name=discount]');
+  cash.focus();cash.select();
+  $('#charge').oninput=e=>{
+    const due=total()-Number(discount.value);
+    card.max=due;
+    const remaining=Math.max(0,due-Number(card.value));
+    if(e.target===card||e.target===discount)cash.value=remaining;
+    $('#due').textContent=money(due);
+    $('#change').textContent=+cash.value>=remaining?money(cash.value-remaining):t('Insufficient cash');
+  };
+}
+async function pay(body,print){
+  const key=JSON.stringify([s.user.id,body]);
+  let pending=JSON.parse(transient.pending||'null');
+  if(pending?.key!==key)pending={key,id:id()};
+  transient.pending=JSON.stringify(pending);
+  const result=await api('pay',{...body,id:pending.id});
+  transient.removeItem('pending');
+  if(!body.original){s.cart=[];setCart(false);}
+  showReceipt(result,true);
+  if(print)await printReceipt();
+  return true;
+}
+async function printReceipt(){
+  const status=$('#modal .error');
+  status.textContent='';
+  try{
+    if(desktop&&prefs.printer!=='dialog')await directPrint($('#modal .paper'),Number(prefs.printer));
+    else window.print();
+  }catch(e){
+    // A print error must never resubmit or hide a completed payment.
+    status.textContent=t(e.message);
+  }
+}
+function showReceipt(r,completed=false){
+  receipt=r;
+  const refund=!!r.original;
+  const amount=(name,value)=>`<div class="between">${t(name)} <b>${money(value)}</b></div>`;
+  const paper=`<div class="paper"><h2>${esc(s.store)}</h2>
+    <p>${t(refund?'Refund':'Sale')} ${serial(r.number)} ${refund?t('for')+' '+serial(r.original):''}<br>${stamp(r.occurred)} · ${esc(r.employee)}</p>
+    ${r.items.map(x=>`<div class="between"><span>${esc(x.name)}<small>${units(x.quantity,x)} × ${fmt(x.price)}</small></span><b>${fmt(x.net)}</b></div>`).join('')}
+    ${r.discount?amount('Discount included',r.discount):''}
+    <div class="between"><strong>${t(refund?'Refund':'Total')}</strong><strong>${money(r.total)}</strong></div>
+    ${amount(refund?'Cash refunded':'Cash received',r.cash)}${r.card?amount('Card',r.card):''}${refund?'':amount('Change',r.change)}</div>`;
+  $('#print').innerHTML=paper;
+  dialog(completed?(refund?'Refund complete':'Sale complete'):t('Receipt')+' '+serial(r.number),paper+
+    `<div class="error" role="alert"></div><div class="actions">${btn('print',icon('print')+' '+t('Print receipt'),'primary')}
+    ${s.user.manager&&!refund&&r.items.some(x=>x.returned<x.quantity)?btn('refund','Return items','secondary'):''}</div>`);
+}
+function returnItems(){
+  return receipt.items.map(x=>({...x,take:rawQty($('#refund').elements[x.id].value,x)})).filter(x=>x.take>0);
+}
+function refund(){
+  dialog('Return items',`<p>${serial(receipt.number)} · ${t('Returned items go back into stock.')}</p>
+    ${receipt.items.map(x=>num(esc(x.name)+' · '+units(x.quantity-x.returned,x)+' '+t('available'),x.id,0,0,qty(x.quantity-x.returned,x),x.weighted?0.001:1)).join('')}
+    <strong id="due"></strong>`,'refund','Confirm refund');
+  const part=(v,n,d)=>Number((2n*BigInt(v)*BigInt(n)+BigInt(d))/(2n*BigInt(d)));
+  $('#refund').oninput=()=>{
+    const due=returnItems().reduce((n,x)=>n+Number(BigInt(x.net)*BigInt(x.returned+x.take)/BigInt(x.quantity))-x.refunded,0);
+    const card=part(receipt.card,receipt.refunded+due,receipt.total)-receipt.cardRefunded;
+    $('#due').textContent=t('Cash')+' '+money(due-card)+' · '+t('Card')+' '+money(card);
+  };
+}
+export async function history(number=''){
+  const rows=await api('receipts'+(number?'?number='+Number(number):''));
+  $('#records').innerHTML=table(['Receipt','Date and time','Cashier','Type','Total',''],rows.map(x=>[
+    serial(x.number),stamp(x.occurred),esc(x.employee),x.original?t('Refund for')+' '+serial(x.original):t('Sale'),
+    money(x.original?-x.total:x.total),btn('receipt:'+x.id,'View','secondary')]));
+}
+export async function registerAction(cmd,key){
+  switch(cmd){
+    case 'category':s.limit=60;s.category=['',...new Set(s.products.map(p=>p.category))][key];checkout();break;
+    case 'add':adjust(key,1);break;
+    case 'down':adjust(key,-1);break;
+    case 'clear':if(confirm(t('Clear all items from this sale?'))){s.cart=[];basket();}break;
+    case 'charge':charge();break;
+    case 'print':return printReceipt();
+    case 'refund':refund();break;
+    case 'receipt':showReceipt(await api('receipts/'+key));break;
+  }
+}
+export function scan(){
+  const match=s.products.find(p=>p.barcode===s.query.trim());
+  if(!match){$('#search').select();return notify('Barcode not found.');}
+  s.query=s.category='';checkout();adjust(match.id,1);
+}
+export async function registerSubmit(form,d){
+  switch(form.id){
+    case 'weight':setQuantity(find(form.dataset.product),Math.round(+d.weight*1000));$('#modal').close();return;
+    case 'charge':
+      if(desktop)prefs.printer=d.Printer;
+      prefs.print=d.print?'yes':'no';await persist();
+      return pay({items:s.cart.map(({id,quantity,price})=>({id,quantity,price})),cash:+d.cash,card:+d.card,discount:+d.discount},!!d.print);
+    case 'refund':{
+      const items=returnItems().map(x=>({id:x.id,quantity:x.take,price:x.price}));
+      if(!items.length)throw Error('Select at least one item.');
+      return pay({items,cash:0,original:receipt.id},false);
+    }
+    case 'find':return history(d.number);
+  }
+}

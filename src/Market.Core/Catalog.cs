@@ -23,14 +23,14 @@ public sealed partial class Shop
 
     static Staff Authorize(SqliteConnection db, string id, bool manager = false)
     {
-        var staff = db.Query("SELECT id,name,manager,active FROM employee WHERE id=@p0 AND active=1",
+        var staff = db.Query("SELECT id,name,manager,active,supervisor,epoch,recovery IS NOT NULL FROM employee WHERE id=@p0 AND active=1",
             ReadStaff, id).SingleOrDefault() ?? throw new UnauthorizedAccessException();
         if (manager && !staff.Manager) throw new UnauthorizedAccessException();
         return staff;
     }
 
     static Staff ReadStaff(SqliteDataReader row) =>
-        new(row.GetString(0), row.GetString(1), row.GetBoolean(2), row.GetBoolean(3));
+        new(row.GetString(0), row.GetString(1), row.GetBoolean(2) || row.GetBoolean(4), row.GetBoolean(3), row.GetBoolean(2), row.GetInt32(5), row.GetBoolean(6));
 
     public Staff Me(string user)
     {
@@ -41,12 +41,22 @@ public sealed partial class Shop
     public Staff SignIn(Login login)
     {
         using var db = Open();
-        var entry = db.Query("SELECT id,name,manager,active,hash FROM employee WHERE name=@p0 AND active=1",
-            r => (User: ReadStaff(r), Hash: r.GetString(4)), Required(login.Name, 40)).SingleOrDefault();
+        var entry = db.Query("SELECT id,name,manager,active,supervisor,epoch,recovery IS NOT NULL,hash FROM employee WHERE name=@p0 AND active=1",
+            r => (User: ReadStaff(r), Hash: r.GetString(7)), Required(login.Name, 40)).SingleOrDefault();
         if (entry.User == null || login.Password is not { Length: > 0 and <= 128 } ||
             Hasher.VerifyHashedPassword(entry.User.Id, entry.Hash, login.Password) == PasswordVerificationResult.Failed)
+        {
+            if (db.Value<long>("SELECT COUNT(*) FROM store") != 0) Audit(db, null, "Sign-in failed", "Invalid credentials");
             throw new StoreError("Incorrect username or password.");
+        }
+        Audit(db, entry.User.Id, "Sign in", entry.User.Name);
         return entry.User;
+    }
+
+    public void SignOut(string user)
+    {
+        using var db = Open();
+        Audit(db, user, "Sign out", "Session ended");
     }
 
     public Staff Initialize(Setup setup) => Write(db =>
@@ -58,6 +68,7 @@ public sealed partial class Shop
         if (setup.Samples)
             foreach (var p in Samples)
                 InsertProduct(db, owner.Id, p, p.Art);
+        Audit(db, owner.Id, "Setup", owner.Name);
         return owner;
     });
 
@@ -69,26 +80,30 @@ public sealed partial class Shop
         var id = Key();
         db.Run("INSERT INTO employee(id,name,hash,manager) VALUES(@p0,@p1,@p2,@p3)",
             id, name, Hasher.HashPassword(id, login.Password), manager);
-        return new Staff(id, name, manager, true);
+        return new Staff(id, name, manager, true, manager);
     }
 
     public Staff AddCashier(string user, Login login) => Write(db =>
     {
-        Authorize(db, user, true);
-        return CreateUser(db, login, false);
+        RequireOwner(db, user);
+        var created = CreateUser(db, login, false);
+        Audit(db, user, "New cashier", created.Name);
+        return created;
     });
 
     public bool SetActive(string user, string id, bool active) => Write(db =>
     {
-        Authorize(db, user, true);
-        return db.Run("UPDATE employee SET active=@p0 WHERE id=@p1 AND manager=0", active, id) == 1;
+        RequireOwner(db, user);
+        var changed = db.Run("UPDATE employee SET active=@p0,epoch=epoch+1 WHERE id=@p1 AND manager=0", active, id) == 1;
+        if (changed) Audit(db, user, active ? "Enable" : "Disable", db.Value<string>("SELECT name FROM employee WHERE id=@p0", id)!);
+        return changed;
     });
 
     public List<Staff> Team(string user)
     {
         using var db = Open();
-        Authorize(db, user, true);
-        return db.Query("SELECT id,name,manager,active FROM employee ORDER BY manager DESC,name", ReadStaff);
+        RequireOwner(db, user);
+        return db.Query("SELECT id,name,manager,active,supervisor,epoch,recovery IS NOT NULL FROM employee ORDER BY manager DESC,name", ReadStaff);
     }
 
     public List<Supplier> Suppliers(string user)
@@ -102,6 +117,7 @@ public sealed partial class Shop
     public string SaveSupplier(string user, Supplier s) => Write(db =>
     {
         Authorize(db, user, true);
+        Audit(db, user, "Supplier", Required(s.Name));
         var phone = string.IsNullOrWhiteSpace(s.Phone) ? "" : Required(s.Phone, 40);
         if (s.Id != null)
         {
@@ -120,11 +136,11 @@ public sealed partial class Shop
         using var db = Open();
         var manager = Authorize(db, user).Manager;
         return db.Query("""
-            SELECT id,barcode,name,category,cost,price,stock,minimum,supplier,art,revision
+            SELECT id,barcode,name,category,cost,price,stock,minimum,supplier,art,revision,brand,weighted,expiry
             FROM product ORDER BY rowid
             """, r => new Product(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3),
                 manager ? r.GetInt64(4) : null, r.GetInt64(5), r.GetInt32(6), r.GetInt32(7),
-                manager && !r.IsDBNull(8) ? r.GetString(8) : null, r.GetString(9), r.GetInt32(10)));
+                manager && !r.IsDBNull(8) ? r.GetString(8) : null, r.GetString(9), r.GetInt32(10), r.GetString(11), r.GetBoolean(12), r.IsDBNull(13) ? null : r.GetString(13)));
     }
 
     public string SaveProduct(string user, Product p) => Write(db =>
@@ -133,15 +149,17 @@ public sealed partial class Shop
         if (p.Cost is null or < 0 or > 100000000 || p.Price is < 1 or > 100000000 ||
             p.Stock is < 0 or > 1000000 || p.Minimum is < 0 or > 1000000)
             throw new StoreError("Check price, cost, stock and minimum values.");
+        p = p with { Expiry = Expiry(p.Expiry), Brand = string.IsNullOrWhiteSpace(p.Brand) ? "" : Required(p.Brand, 60) };
+        Audit(db, user, p.Id == null ? "New product" : "Edit product", $"{p.Barcode} · {p.Name} · {p.Price} IQD");
         if (p.Id == null) return InsertProduct(db, user, p, "box");
         var oldStock = db.Value<long>("SELECT stock FROM product WHERE id=@p0", p.Id);
         if (db.Run("""
             UPDATE product SET name=@p0,barcode=@p1,category=@p2,cost=@p3,price=@p4,stock=@p5,
-                minimum=@p6,supplier=@p7,revision=revision+1 WHERE id=@p8 AND revision=@p9
+                minimum=@p6,supplier=@p7,brand=@p10,expiry=@p11,revision=revision+1 WHERE id=@p8 AND revision=@p9 AND weighted=@p12
             """, Required(p.Name), Required(p.Barcode, 64), Required(p.Category, 40), p.Cost, p.Price,
-            p.Stock, p.Minimum, p.Supplier, p.Id, p.Revision) != 1)
+            p.Stock, p.Minimum, p.Supplier, p.Id, p.Revision, p.Brand, p.Expiry, p.Weighted) != 1)
             throw new StoreError("Stock or product details changed. Refresh before editing.");
-        Move(db, user, p.Id, p.Stock - oldStock, "Adjustment");
+        Move(db, user, p.Id, p.Stock - oldStock, string.IsNullOrWhiteSpace(p.Reason) ? "Adjustment" : Required(p.Reason, 120));
         return p.Id;
     });
 
@@ -149,10 +167,10 @@ public sealed partial class Shop
     {
         var id = Key();
         db.Run("""
-            INSERT INTO product(id,barcode,name,category,cost,price,stock,minimum,supplier,art)
-            VALUES(@p0,@p1,@p2,@p3,@p4,@p5,@p6,@p7,@p8,@p9)
+            INSERT INTO product(id,barcode,name,category,cost,price,stock,minimum,supplier,art,brand,weighted,expiry)
+            VALUES(@p0,@p1,@p2,@p3,@p4,@p5,@p6,@p7,@p8,@p9,@p10,@p11,@p12)
             """, id, Required(p.Barcode, 64), Required(p.Name), Required(p.Category, 40),
-            p.Cost, p.Price, p.Stock, p.Minimum, p.Supplier, art);
+            p.Cost, p.Price, p.Stock, p.Minimum, p.Supplier, art, p.Brand, p.Weighted, p.Expiry);
         Move(db, user, id, p.Stock, "Opening stock");
         return id;
     }

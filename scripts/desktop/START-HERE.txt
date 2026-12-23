@@ -1,0 +1,27 @@
+Narin POS Desktop 3  |  Offline pilot
+
+Extract the entire ZIP before opening the app. Keep each program folder together.
+Back up an existing store and fully stop the previous register first. Each
+operating system account uses its own store. Read Installation.txt for trial
+folders, data locations and recovery. Use sample products only in a trial.
+
+Windows
+Open app/win-x64/NarinPOS.exe or app/win-arm64/NarinPOS.exe.
+The WebView2 Runtime must be installed. The separate Narin-Setup-3.exe
+installer can create Start menu and desktop shortcuts.
+
+macOS
+Open Narin POS.app inside app/osx-arm64 for Apple silicon or app/osx-x64
+for Intel. This build has no Apple notarization.
+
+Linux
+Open app/linux-x64/NarinPOS on standard 64-bit Ubuntu or the linux-arm64
+equivalent on ARM. Start-Linux.sh also selects your processor automatically.
+GTK 3 and WebKitGTK 4.1 are required.
+
+F2 selects search. F4 opens payment. F11 toggles full screen.
+Use the window close button to exit. No browser or web server is needed.
+Read User-guide.txt before choosing a direct ESC/POS print mode.
+
+This is a single-computer pilot. Verify installation, printing, devices,
+receipt totals and backup recovery on the actual register before live use.
