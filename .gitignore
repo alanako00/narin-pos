@@ -1,0 +1,14 @@
+.dotnet/
+.nuget/
+.cli/
+.vs/
+.idea/
+**/bin/
+**/obj/
+*.user
+*.db
+*.db-*
+*.sqlite*
+backups/
+publish/
+node_modules/

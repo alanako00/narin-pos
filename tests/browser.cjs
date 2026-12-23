@@ -1,0 +1,53 @@
+const { chromium }=require('playwright-core');
+const {spawn}=require('node:child_process');
+const fs=require('node:fs');
+const assert=require('node:assert/strict');
+(async()=>{
+const root=process.cwd()+'/publish/linux-x64';
+const dir=fs.mkdtempSync(require('node:os').tmpdir()+'/narin-test-');console.log('Browser test files',dir);
+const server=spawn(root+'/Market.Web',[],{cwd:root,env:{...process.env,NARIN_DATA:dir,Logging__LogLevel__Default:'Warning'},stdio:'inherit'});
+let browser,page;
+try{
+browser=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:true});
+page=await browser.newPage({viewport:{width:1366,height:820}});
+page.setDefaultTimeout(4000);
+const errors=[];
+page.on('pageerror',e=>{errors.push(String(e));console.error(e)});
+page.on('response',r=>{if(r.status()>=400) console.log(r.status(),r.url())});
+const role=(name)=>page.getByRole('button',{name,exact:true});
+const click=async(name)=>role(name).click();
+const see=async s=>page.getByText(s,{exact:true}).first().waitFor();
+const fill=(n,v)=>page.locator('[name="'+n+'"]').fill(String(v));
+const shot=n=>page.screenshot({path:dir+'/'+n+'.png'});
+await page.goto('http://127.0.0.1:5278');
+await see('Set up your store');await shot('setup');
+await fill('store','Roj Market');await fill('name','Alan');await fill('password','OfflineTest1');
+await page.locator('[name=samples]').check();
+await click('Create store');await see('No items yet');await shot('checkout');
+await page.locator('#search').fill('1001');await page.locator('#search').press('Enter');
+await click('Add one');await page.locator('.product').nth(1).click();
+await see('4,000 IQD');await shot('basket');await click('Take payment');
+await fill('cash','5000');await click('Complete sale');await see('Sale complete');await shot('receipt');
+await page.pdf({path:dir+'/receipt.pdf',width:'80mm',height:'160mm'});
+await click('Return items');await page.locator('#refund input').first().fill('1');
+await click('Confirm cash refund');await see('Refund complete');await click('Close');
+await click('Reports');await see('750 IQD');await shot('reports');
+await click('Suppliers');await click('Add supplier');await fill('name','Sunrise');await click('Save supplier');await see('Sunrise');
+await page.locator('nav button').filter({hasText:'Inventory'}).click();
+await click('Add product');await fill('name','Another item');await fill('barcode','000047');await fill('category','New');
+await fill('price',1000);await fill('cost',700);await fill('stock',5);
+await page.locator('select').selectOption({label:'Sunrise'});await click('Save product');await see('000047');
+await page.getByText('Low stock · 3').click();
+await page.locator('tbody tr').nth(2).waitFor();
+await click('Backups');await click('Create backup');await page.getByText('Verified backup saved',{exact:false}).waitFor();
+await click('Team');await click('Add cashier');await fill('name','Cash');await fill('password','SomeCashierTest');await click('Create account');
+await see('Cash');await click('Sign out');await see('Welcome back');
+await fill('name','Cash');await fill('password','SomeCashierTest');await click('Sign in');await see('No items yet');
+assert.equal(await page.locator('nav button').count(),2);
+await click('Receipts');await see('Refund for #00001');await click('Checkout');
+await page.setViewportSize({width:390,height:844});await shot('phone');
+assert.equal(await page.evaluate(()=>document.body.scrollWidth),390);
+assert.deepEqual(errors,[]);console.log('Browser checks passed');
+} catch(e){console.error(e); if(page){console.log((await page.locator('body').innerText()).slice(-900)); await page.screenshot({path:dir+'/error.png'})}process.exitCode=1}
+finally{if(browser)await browser.close();server.kill('SIGINT')}
+})();
