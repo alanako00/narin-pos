@@ -59,7 +59,7 @@ public sealed partial class Shop
         if (version == 0 && db.Value<long>("SELECT COUNT(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'") > 0)
             throw new StoreError("Unrecognized database.");
         if (version > 0) Check(db, false);
-        if (version == 1) Snapshot(db, true, prefix: "before-upgrade");
+        if (version == 1) Snapshot(db, true, prefix: "before-upgrade", allowEmptyLegacy: true);
         db.Run("PRAGMA journal_mode=WAL");
         using var tx = db.BeginTransaction();
         version = db.Value<long>("PRAGMA user_version");
@@ -88,9 +88,17 @@ public sealed partial class Shop
             DefaultTimeout = 8,
             Mode = readOnly ? SqliteOpenMode.ReadOnly : existing ? SqliteOpenMode.ReadWrite : SqliteOpenMode.ReadWriteCreate
         }.ToString());
-        db.Open();
-        db.Run("PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL");
-        return db;
+        try
+        {
+            db.Open();
+            db.Run("PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL");
+            return db;
+        }
+        catch
+        {
+            db.Dispose();
+            throw;
+        }
     }
 
     T Write<T>(Func<SqliteConnection, T> save)
@@ -103,13 +111,24 @@ public sealed partial class Shop
         return result;
     }
 
-    static void Check(SqliteConnection db, bool full)
+    static void Check(SqliteConnection db, bool full, bool allowEmptyLegacy = false)
     {
         if (db.Value<string>(full ? "PRAGMA integrity_check" : "PRAGMA quick_check") != "ok" ||
            db.Value<long>("SELECT COUNT(*) FROM pragma_foreign_key_check") != 0 ||
            db.Value<long>("PRAGMA user_version") is not (1 or 2))
             throw new StoreError("Database verification failed.");
         if (!full) return;
+        // An earlier version could create its schema before initial store setup.
+        // Preserve that empty database during upgrade without relaxing normal
+        // backup or restore checks for initialized stores.
+        if (allowEmptyLegacy && db.Value<long>("PRAGMA user_version") == 1 &&
+            db.Value<long>("""
+                SELECT (SELECT count(*) FROM store)+(SELECT count(*) FROM employee)+
+                    (SELECT count(*) FROM supplier)+(SELECT count(*) FROM product)+
+                    (SELECT count(*) FROM receipt)+(SELECT count(*) FROM line)+
+                    (SELECT count(*) FROM movement)
+                """) == 0)
+            return;
         if (db.Value<long>("SELECT count(*) FROM store") != 1 ||
            db.Value<long>("SELECT count(*) FROM employee WHERE manager=1 AND active=1") != 1 ||
            db.Value<long>("""
@@ -137,7 +156,8 @@ public sealed partial class Shop
         return result;
     }
 
-    string Snapshot(SqliteConnection db, bool manual, string? folder = null, string prefix = "manual")
+    string Snapshot(SqliteConnection db, bool manual, string? folder = null, string prefix = "manual",
+        bool allowEmptyLegacy = false)
     {
         lock (backupLock)
         {
@@ -147,14 +167,14 @@ public sealed partial class Shop
             var path = Path.Combine(dir, name);
             if (!manual && lastBackupDay == day && File.Exists(path)) return path;
             Directory.CreateDirectory(dir);
-            if (!File.Exists(path)) CopyVerified(db, path);
-            else { using var old = Connect(path, true); Check(old, true); }
+            if (!File.Exists(path)) CopyVerified(db, path, allowEmptyLegacy);
+            else { using var old = Connect(path, true); Check(old, true, allowEmptyLegacy); }
             if (!manual) lastBackupDay = day;
             return path;
         }
     }
 
-    static void CopyVerified(SqliteConnection db, string path)
+    static void CopyVerified(SqliteConnection db, string path, bool allowEmptyLegacy = false)
     {
         var tmp = path + "." + Key() + ".tmp";
         try
@@ -163,9 +183,9 @@ public sealed partial class Shop
             {
                 db.BackupDatabase(copy);
                 copy.Run("PRAGMA journal_mode=DELETE");
-                Check(copy, true);
+                Check(copy, true, allowEmptyLegacy);
             }
-            using (var check = Connect(tmp, true)) Check(check, true);
+            using (var check = Connect(tmp, true)) Check(check, true, allowEmptyLegacy);
             File.Move(tmp, path, false);
         }
         finally { if (File.Exists(tmp)) File.Delete(tmp); }

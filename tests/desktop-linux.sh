@@ -3,7 +3,7 @@
 set -euo pipefail
 : "${DISPLAY:?Run in Xvfb}"
 [[ ${XAUTHORITY:-} == *xvfb-run* ]] || { echo 'Refusing to send input outside xvfb-run'; exit 2; }
-app=$(realpath "${1:-publish/v3/linux-x64/NarinPOS}")
+app=$(realpath "${1:-$HOME/.local/lib/narin-pos/NarinPOS}")
 D=$(mktemp -d /tmp/narin-desktop-XXXXXX)
 echo "Desktop test files $D"
 export NARIN_DATA=$D/db XDG_CACHE_HOME=$D/cache XDG_CONFIG_HOME=$D/config XDG_DATA_HOME=$D/data GDK_BACKEND=x11

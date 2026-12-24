@@ -4,13 +4,16 @@
 
 ## Scope
 
-Market.Desktop loads embedded HTML, CSS, JavaScript and SVG in a Photino window. The build compiles the same UI modules used by Market.Web. Desktop startup creates no HTTP service. A nonce restricts scripts and a per-window random key accompanies message requests. DesktopSession resolves permissions through IStore on each call. The operator session, unpaid cart and retry identifier live in memory. desktop.json stores language and printer preferences. A file lease prevents a second desktop process on the same store. Legacy web versions must be stopped separately.
+Market.Windows uses Microsoft WPF controls. The window calls IStore directly. The shared DesktopSession validates login attempts, operator identity and session expiry. Windows uses a file lease and stores display and printing preferences in windows.json. The native renderer uses Windows text shaping for the receipt, report and PDF output. No web engine is used by the Windows app.
+
+On Ubuntu x64, Market.Desktop loads embedded HTML, CSS, JavaScript and SVG in a Photino window. The build compiles the same UI modules used by Market.Web. Desktop startup creates no HTTP service. A nonce restricts scripts and a per-window random key accompanies message requests. DesktopSession resolves permissions through IStore on each call. The operator session, unpaid cart and retry identifier live in memory. desktop.json stores language and printer preferences. A file lease prevents a second desktop process on the same store. Legacy web versions must be stopped separately.
 
 ## Module boundaries
 
 | Boundary | Current implementation |
 | --- | --- |
-| Desktop | Program.cs manages the window, lease, export dialogs, printing and restore. DesktopSession.cs dispatches store operations. Thermal.cs frames raster jobs. |
+| Windows | Market.Windows includes the WPF window, report exporter and printing. The installer chooses the native processor build. |
+| Ubuntu | Program.cs manages the window, lease, export dialogs, printing and restore. DesktopSession.cs dispatches store operations. Thermal.cs frames raster jobs. |
 | Legacy web | Market.Web/Program.cs selects the SQLite store, validates host, origin, request headers and sessions, and exposes the restore command. |
 | Browser | app.js coordinates navigation and events. ui.js and languages.js supply display helpers. register.js, inventory.js, admin.js, reports.js and pdf.js own separate workflows. |
 | Domain contracts | Models.cs and Ports.cs contain storage-neutral records and interfaces. Web handlers use IStore, including IRegister and IInventory. |

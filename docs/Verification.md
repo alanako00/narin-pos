@@ -8,7 +8,7 @@ Run the commands in README.md on an isolated development machine. The automated 
 
 | Area | Evidence and expected result |
 | --- | --- |
-| .NET business and integration tests | 26 tests across ShopTests, UpgradeTests and DesktopTests. All must pass. Test rollback, competing checkouts, repeated requests, role checks, password reset and one-use recovery, returns across periods, weighted units, cash differences, expense-only days, expiry rejection, order transitions, migration, movement balances, snapshot corruption and workbook XML. |
+| .NET business and integration tests | 29 tests across ShopTests, UpgradeTests and DesktopTests. All must pass. Test rollback, competing checkouts, repeated requests, role checks, password reset and one-use recovery, returns across periods, weighted units, cash differences, expense-only days, expiry rejection, order transitions, migration, movement balances, snapshot corruption and workbook XML. |
 | Desktop | tests/desktop-linux.sh checks a disposable Ubuntu x64 application window, keyboard checkout, no listening TCP socket, both report exports, backup, forced shutdown, restart and restore. |
 | Browser | tests/browser.cjs exercises owner setup, scanning, checkout, receipt PDF, refund, report downloads and expenses, supplier and product creation, stock alerts, weighted order receipt and mixed payment, shift close, role navigation, recovery-code generation, language direction and narrow viewport. It rejects unexpected application requests to other origins. |
 | HTTP and abrupt exit | tests/recovery.py terminates a disposable server after payment, exits a separate SQLite writer with uncommitted WAL changes, reopens the store, replays the sale and checks balances. It checks authentication, invalidation, permissions, CLI restore, nonempty-folder rejection, restart and database integrity. |
@@ -19,8 +19,8 @@ Run the commands in README.md on an isolated development machine. The automated 
 
 Record date, operator, device model, OS, result and any failure for each scenario. Use a separate test register and known sample data.
 
-- [ ] Windows x64 and ARM64. Install with the network disconnected and no separate .NET runtime. Verify WebView2 availability, shortcuts, desktop window launch, first-run setup, upgrade of a copied v1 store, uninstall and reinstall. Check store retention. Verify publisher signing and local approval policy before distribution.
-- [ ] Run portable builds on Intel and Apple silicon Macs, Windows and Linux ARM64. Check permissions and signing or notarization requirements. Verify fonts and printing on each target.
+- [ ] Native Windows x86, x64 and ARM64. Install with the network disconnected and no separate .NET runtime. Verify operation without WebView2, shortcuts, desktop window launch, first-run setup, upgrade of a copied v1 store, uninstall and reinstall. Check store retention. Verify publisher signing and local approval policy before distribution.
+- [ ] Check the local Ubuntu x64 installation and test Windows printer drivers under the intended user account. Verify fonts and printing on each target.
 - [ ] Scan leading-zero, long, unknown and repeated barcodes using the intended USB device in keyboard mode with Enter suffix. Repeat with Kurdish and Arabic keyboard layouts. Compare physical product, sale price and stock.
 - [ ] Check 80 mm thermal printer driver, margins, long names, right-to-left scripts, wrapping, paper-out, cancelled print, duplicate print, reconnection and cash change. Test both the dialog and opt-in direct ESC/POS modes with a suitable default printer. A native auto-cutter or automatic cash drawer is outside this pilot.
 - [ ] Weigh known masses on the shop scale and manually enter 0.001, 0.375 and 1.250 kg. Verify amount and partial refund. No electronic scale connection or embedded-weight barcode decoder is included.
@@ -32,7 +32,15 @@ Record date, operator, device model, OS, result and any failure for each scenari
 
 Record and fix failures. Repeat affected regression checks. The owner should approve rollout only after the acceptance list is complete.
 
-## Desktop 3 results · 24 December 2026
+## Desktop 3.1 · 25 December 2026
+
+On Ubuntu x64 the .NET suite passed 29 tests. This includes quantity and currency input for the WPF register, plus comparison of the weighted total against the persisted receipt. The Linux GUI test, browser regression suite and process recovery checks passed on disposable store data.
+
+The Windows installer was built with NSIS from clean self-contained WPF outputs. Its SHA-256 was fa71ab9f15f987a3e5dbb831d3de675073131ab22151d934cb59973bdee25a91. PE header checks verified the app host, SQLite and .NET runtime for x86, x64 and ARM64. Extracted content matched all 1,258 Windows program files plus the guides and license notices by SHA-256. No WebView2, Photino, JavaScript interface or store database was packaged.
+
+7-Zip reported a successful archive test and BadCmd=13 in NSIS decoder metadata. The archive test verifies data and cannot confirm installer logic. Native Windows setup, uninstall, WPF layout and behavior, offline operation, printing and hardware tests remain outstanding. This installer is unsigned. No production approval is implied.
+
+## Historical Desktop 3.0 results · 24 December 2026
 
 All 26 .NET tests passed. On Ubuntu x64 the packaged application recorded 1,500 IQD for barcode 1001 and decreased stock from 32 to 31. The virtual display test checked F4, XLSX, PDF, backup, forced restart and restore. The earlier browser and process recovery suites passed again. No physical print job was submitted. Verify fullscreen and keyboard behavior under each real window manager, Windows WebView2 installation, macOS launch and all ARM builds before release.
 

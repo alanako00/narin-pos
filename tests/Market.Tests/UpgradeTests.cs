@@ -187,6 +187,26 @@ public sealed class UpgradeTests : IDisposable
     }
 
     [Fact]
+    public void EmptyLegacyStoreUpgradesAndAllowsInitialSetup()
+    {
+        var legacy = Directory.CreateDirectory(Path.Combine(dir, "empty-legacy")).FullName;
+        using (var db = new SqliteConnection($"Data Source={legacy}/market.db;Pooling=False"))
+        {
+            db.Open();
+            using var sql = db.CreateCommand();
+            using var script = new StreamReader(typeof(Shop).Assembly.GetManifestResourceStream("Market.Core.Schema.sql")!);
+            sql.CommandText = script.ReadToEnd();
+            sql.ExecuteNonQuery();
+        }
+        var upgraded = new Shop(legacy);
+        Assert.Null(upgraded.StoreName());
+        Assert.Single(Directory.GetFiles(Path.Combine(legacy, "backups"), "before-upgrade-*.db"));
+        var admin = upgraded.Initialize(new("New store", "Owner", "initial-password", false));
+        Assert.True(admin.Owner);
+        Assert.Equal("New store", new Shop(legacy).StoreName());
+    }
+
+    [Fact]
     public void WorkbookContainsXmlSheetsAndLiteralProductNames()
     {
         shop.SaveProduct(owner, P with { Name = "=1+2" });

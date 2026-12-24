@@ -1,3 +1,4 @@
+using Market.Windows;
 using System.Text.Json;
 using Market.Core;
 using Market.Desktop;
@@ -88,5 +89,47 @@ public sealed class DesktopTests : IDisposable
         Assert.Equal(1,frame[10+128*stride+6]);
         Assert.Throws<StoreError>(()=>Thermal.Frame(width,[0]));
         Assert.Throws<StoreError>(()=>Thermal.Frame(0,[]));
+    }
+
+    [Fact]
+    public void WindowsAmountsAreWholeAndUnambiguous()
+    {
+        Assert.Equal(12500,RegisterInput.Money("١٢٥٠٠"));
+        Assert.Equal(12500,RegisterInput.Money("۱۲۵۰۰"));
+        foreach(var invalid in new[]{"1,250","1.25","-1","1e6","1000000000000001",""})
+            Assert.Throws<StoreError>(()=>RegisterInput.Money(invalid));
+    }
+
+    [Fact]
+    public void WindowsOptionalPaymentAmountsDefaultOnlyBlankToZero()
+    {
+        Assert.Equal(0,RegisterInput.OptionalMoney(""));
+        Assert.Equal(0,RegisterInput.OptionalMoney("   "));
+        Assert.Equal(250,RegisterInput.OptionalMoney("٢٥٠"));
+        Assert.Throws<StoreError>(()=>RegisterInput.OptionalMoney("invalid"));
+        Assert.Throws<StoreError>(()=>RegisterInput.Money(""));
+    }
+
+    [Fact]
+    public void WindowsStockUsesGramsAndWholePieces()
+    {
+        Assert.Equal(375,RegisterInput.Quantity("٠٫٣٧٥",true));
+        Assert.Equal(1,RegisterInput.Quantity("0.001",true));
+        Assert.Equal(1000000,RegisterInput.Quantity("1000",true));
+        Assert.Throws<StoreError>(()=>RegisterInput.Quantity("0.0001",true));
+        Assert.Throws<StoreError>(()=>RegisterInput.Quantity("1000.001",true));
+        Assert.Throws<StoreError>(()=>RegisterInput.Quantity("1.5",false));
+    }
+
+    [Fact]
+    public void WindowsWeightedTotalMatchesStoreReceipt()
+    {
+        var p=new Product(null,"01234","Apples","Fruit",500,1500,1000,20,null,Weighted:true);
+        string id=Data(app.Handle("products",Data(p))).GetProperty("id").GetString()!;
+        int grams=RegisterInput.Quantity("0.375",true);
+        long due=RegisterInput.Value(grams,p.Price,p.Weighted);
+        Assert.Equal(563,due);
+        var receipt=Assert.IsType<Receipt>(app.Handle("pay",Data(new Payment(Guid.NewGuid(),[new(id,grams,p.Price)],due))));
+        Assert.Equal(due,receipt.Total);
     }
 }

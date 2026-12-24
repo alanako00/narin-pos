@@ -1,21 +1,16 @@
-# Narin POS Desktop 3 · offline pilot
+# Narin POS Desktop 3.1 · offline pilot
 
-Narin opens in a dedicated application window. It embeds the interface, calls the local C# store directly and uses SQLite. It runs without an HTTP listener, browser tab, terminal or internet connection. The .NET runtime and SQLite ship with each build. The native window uses the operating system's web rendering component.
+**Windows** — take only `publish/Narin-Setup.exe` to the target computer. Setup selects x86, x64 or ARM64. The native WPF application includes the Microsoft .NET 10 runtime and SQLite. It runs offline without a browser, WebView2 or a local web server. The installer is unsigned. Test native installation, cashier workflows and devices before live use.
 
-**Pilot only.** Make a verified backup and fully stop any older register before opening an existing store. Never run two versions on the same data. A version 2 store uses the same database schema. Opening a version 1 store upgrades it after a snapshot. Hardware checks and Windows and macOS acceptance are outstanding.
+**This Ubuntu PC** — open Narin POS Desktop in the application menu or run `./start.sh`. The personal application lives in `~/.local/lib/narin-pos`. Store data stays separate in `~/.local/share/NarinPOS`. No Linux distribution archive is generated.
 
-## Start here
+Make a verified backup before upgrading. Close previous versions first. Only use one register per store folder. Version 2 and 3 stores share the database schema. Version 1 stores upgrade after a verified snapshot.
 
-- **Ubuntu** — open Narin POS Desktop from the applications menu or run `./start.sh` in this prepared workspace. The portable ZIP includes Install-Ubuntu.sh to add a menu shortcut and Start-Linux.sh to start the app. Keep the extracted files in place. Requires GTK 3 and WebKitGTK 4.1.
-- **Windows** — run Narin-Setup-3.exe and use the desktop shortcut. Microsoft WebView2 Runtime is required. An offline installer for the runtime can be used separately.
-- **Portable ZIP** — extract Narin-Desktop-3.zip. Open the matching platform and processor folder under Narin-POS/app. Use NarinPOS.exe on Windows, Narin POS.app on macOS or NarinPOS on Linux.
-- **Trial store** — on this Ubuntu workspace run `NARIN_DATA="$HOME/.local/share/NarinTrial3" ./start.sh` to keep sample data separate.
-
-Read [installation and recovery](docs/Installation.md) and the [operator guide](docs/User-guide.md). Press F11 to toggle full screen, F2 to search and F4 to take payment.
+Read [installation and recovery](docs/Installation.md) and the [operator guide](docs/User-guide.md). F2 selects search, F4 opens payment and F11 toggles full screen.
 
 ## Features and boundaries
 
-- Checkout supports keyboard-mode scanners, search, pieces and kilograms, fixed IQD discounts, mixed tender recording, partial returns and printed receipt copies. Card authorization and refunds happen separately at your terminal.
+- Checkout supports keyboard-mode USB and Bluetooth scanners, search, pieces and kilograms, fixed IQD discounts, mixed tender recording, partial returns and printed receipt copies. The Windows register also supports continuous webcam scanning, direct quantity editing and a logo with a tabular receipt. Card authorization and refunds happen separately at your terminal.
 - Manage suppliers, categories, brands, purchase orders, adjustments and movement history. Each product has one expiry date. Separate different expiry batches into distinct barcodes.
 - Review cash shifts, expenses, period sales, gross profit, best sellers and current inventory value. Export six Excel sheets or a printable PDF.
 - Owner, manager and cashier roles have permission checks in C#. Generate the owner recovery code in Team before relying on it. Database and backup files are unencrypted. Restrict local access and protect storage.
@@ -23,20 +18,23 @@ Read [installation and recovery](docs/Installation.md) and the [operator guide](
 
 ## Build and test
 
-Build with .NET 10 and Node.js with npm on Linux. Restore the locked packages once or use a populated cache. Node and npm are only needed during development. NSIS 3 is required for the Windows installer. Use the following commands from the project root.
+The Windows build needs the .NET 10 SDK, Python 3, NSIS 3, Microsoft Windows SDK and Desktop targeting and runtime packages, and the ZXing.Net barcode decoder. Once those dependencies are cached, rebuilding can be done offline. The installer build uses temporary staging folders and writes one output.
+
+~~~sh
+python3 scripts/package-desktop.py
+dotnet test tests/Market.Tests -p:BuildOffline=true
+~~~
+
+Set MAKENSIS and NSISDIR to use an NSIS installation outside PATH. Use the local NuGet cache as a source for offline development. Windows does not need Node, npm, Python or the SDK to run.
+
+For the personal Linux build only, use Ubuntu x64 with GTK 3, WebKitGTK 4.1, Node.js and npm. Close the app before updating. The Linux development command replaces the application files in the personal installation folder.
 
 ~~~sh
 npm ci --prefix src/Market.Desktop --ignore-scripts --no-audit --no-fund
-dotnet test Market.slnx
-dotnet publish src/Market.Desktop -c Release -r linux-x64 --self-contained true -o publish/v3/linux-x64
+./scripts/desktop/install-ubuntu.sh
 xvfb-run -a -s "-screen 0 1440x900x24" bash tests/desktop-linux.sh
-WINDOWS_INSTALLER=1 python3 scripts/package-desktop.py
 ~~~
 
-The desktop smoke test uses Xvfb, XTest, xdotool, Python 3 with PyGObject and GTK 3 at the default Ubuntu scale. It creates a disposable store, saves reports and verifies a forced restart and restore. Set MAKENSIS and NSISDIR for a nonstandard compiler location. Omit WINDOWS_INSTALLER to build just the combined ZIP. Outputs go in publish/v3.
+The Linux smoke test uses Xvfb, XTest, xdotool and Python 3 with PyGObject at default scale. The earlier Market.Web project remains for regression testing and shares the Linux interface assets. Set NARIN_TEST_ROOT to a temporary Market.Web publish folder for tests/browser.cjs and tests/recovery.py. It is excluded from the Windows installer.
 
-For compatibility checks only, the earlier Market.Web project can still run independently. Publish it to publish/v2/linux-x64, then run `node tests/browser.cjs` with Chrome and playwright-core, followed by `python3 tests/recovery.py`. These tests use temporary stores and loopback ports.
-
-In this workspace add `$PWD/.dotnet` to PATH, set DOTNET_CLI_HOME to `$PWD/.cli` and NUGET_PACKAGES to `$PWD/.nuget`. Use `--source "$PWD/.nuget" -p:NuGetAudit=false` for an offline restore from the populated cache. Review dependencies separately before rollout.
-
-See [architecture](docs/architecture.md) and [verification](docs/Verification.md) for design decisions, coverage and remaining checks.
+See [architecture](docs/architecture.md) and [verification](docs/Verification.md) for scope and remaining checks.

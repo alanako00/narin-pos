@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <OutputType>WinExe</OutputType>
+    <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
+    <OutputType>Exe</OutputType>
     <AssemblyName>NarinPOS</AssemblyName>
     <Product>Narin POS</Product>
     <ApplicationIcon>narin.ico</ApplicationIcon>

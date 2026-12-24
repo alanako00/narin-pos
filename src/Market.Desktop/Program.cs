@@ -1,5 +1,4 @@
 using System.Net;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Market.Core;
@@ -9,27 +8,8 @@ namespace Market.Desktop;
 
 internal static class Program
 {
-    [DllImport("WebView2Loader.dll", CharSet=CharSet.Unicode, ExactSpelling=true)]
-    static extern int GetAvailableCoreWebView2BrowserVersionString(string? path, out IntPtr version);
-    [DllImport("user32.dll", CharSet=CharSet.Unicode)]
-    static extern int MessageBox(IntPtr parent, string message, string caption, uint type);
-
-    static bool WindowsReady()
-    {
-        if (!OperatingSystem.IsWindows()) return true;
-        if (GetAvailableCoreWebView2BrowserVersionString(null, out var version) == 0 && version != IntPtr.Zero)
-        {
-            Marshal.FreeCoTaskMem(version);
-            return true;
-        }
-        MessageBox(IntPtr.Zero,"Install the Microsoft Edge WebView2 Runtime using its offline installer, then reopen Narin POS.","Narin POS",16);
-        return false;
-    }
-
     static string StoreFolder() => Path.GetFullPath(Environment.GetEnvironmentVariable("NARIN_DATA") ??
-        (OperatingSystem.IsMacOS()
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Library","Application Support","NarinPOS")
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"NarinPOS")));
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"NarinPOS"));
 
     [STAThread]
     static int Main(string[] args)
@@ -45,18 +25,17 @@ internal static class Program
             }
             catch (Exception ex) { Console.Error.WriteLine(ex.Message);return 1; }
         }
-        if (!WindowsReady()) return 1;
+        if (!OperatingSystem.IsLinux() || !Environment.Is64BitProcess) return 1;
         var window = new PhotinoWindow().SetTitle("Narin POS").SetLogVerbosity(0)
             .SetUseOsDefaultSize(false).SetSize(1200,760).SetMinSize(780,540).SetResizable(true)
             .SetContextMenuEnabled(false).SetDevToolsEnabled(false).SetGrantBrowserPermissions(false)
             .SetNotificationsEnabled(false).SetWebSecurityEnabled(true).SetFileSystemAccessEnabled(false);
-        if (OperatingSystem.IsLinux()) window.SetIconFile(Path.Combine(AppContext.BaseDirectory,"narin.png"));
+        window.SetIconFile(Path.Combine(AppContext.BaseDirectory,"narin.png"));
         var folder = StoreFolder();
         FileStream? lease = null;
         try
         {
-            if (OperatingSystem.IsWindows()) Directory.CreateDirectory(folder);
-            else Directory.CreateDirectory(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            Directory.CreateDirectory(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             lease = File.Open(Path.Combine(folder,"register.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
             window.SetTemporaryFilesPath(Path.Combine(folder,"webview"));
             var host = new DesktopHost(window,new DesktopSession(new Shop(folder)),folder);

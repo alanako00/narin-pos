@@ -1,4 +1,5 @@
 <Solution>
+  <Project Path="src/Market.Windows/Market.Windows.csproj" />
   <Project Path="src/Market.Desktop/Market.Desktop.csproj" />
   <Project Path="src/Market.Web/Market.Web.csproj" />
   <Project Path="src/Market.Core/Market.Core.csproj" />

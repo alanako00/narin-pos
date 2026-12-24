@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <UseWPF>true</UseWPF>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>NarinPOS</AssemblyName>
+    <RootNamespace>Market.Windows</RootNamespace>
+    <Product>Narin POS Desktop</Product>
+    <ApplicationIcon>../Market.Desktop/narin.ico</ApplicationIcon>
+    <Version>3.1.0</Version>
+    <RuntimeIdentifiers Condition="'$(BuildOffline)'=='true'">win-x86;win-x64;win-arm64</RuntimeIdentifiers>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="ZXing.Net" Version="0.16.11" />
+    <ProjectReference Include="../Market.Core/Market.Core.csproj" />
+    <Compile Include="../Market.Desktop/DesktopSession.cs" Link="DesktopSession.cs" />
+    <Compile Include="../Market.Desktop/Thermal.cs" Link="Thermal.cs" />
+    <EmbeddedResource Include="../Market.Web/wwwroot/strings.txt" LogicalName="strings.txt" />
+    <Resource Include="../Market.Desktop/narin.png" Link="narin.png" />
+    <Using Include="System.IO" />
+  </ItemGroup>
+</Project>

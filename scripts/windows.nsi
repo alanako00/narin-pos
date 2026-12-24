@@ -2,16 +2,21 @@ Unicode true
 !include "LogicLib.nsh"
 !include "x64.nsh"
 !include "MUI2.nsh"
-!define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\NarinPOS3"
-Name "Narin POS Desktop 3 Pilot"
+!define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\NarinPOS31"
+Name "Narin POS Desktop 3.1 Pilot"
 OutFile "${OUT}"
-InstallDir "$LOCALAPPDATA\Programs\NarinPOS3"
+InstallDir "$LOCALAPPDATA\Programs\NarinPOS31"
 RequestExecutionLevel user
 SetCompressor /FINAL zlib
-BrandingText "Narin POS Desktop 3   |   Offline pilot"
+VIProductVersion "3.1.0.0"
+VIAddVersionKey "ProductName" "Narin POS Desktop"
+VIAddVersionKey "FileDescription" "Narin POS offline Windows installer"
+VIAddVersionKey "FileVersion" "3.1.0"
+VIAddVersionKey "LegalCopyright" "Narin POS"
+BrandingText "Narin POS Desktop 3.1   |   Offline pilot"
 !define MUI_ICON "..\src\Market.Desktop\narin.ico"
-!define MUI_WELCOMEPAGE_TITLE "Install Narin POS Desktop 3"
-!define MUI_WELCOMEPAGE_TEXT "Close any running register and make a verified backup before upgrading.$\r$\n$\r$\nThis pilot requires Microsoft WebView2 Runtime. Install it offline if missing. Store data stays in LocalAppData\NarinPOS. Opening an older store upgrades its database.$\r$\n$\r$\nUse a test computer until hardware and recovery have been verified."
+!define MUI_WELCOMEPAGE_TITLE "Install Narin POS Desktop 3.1"
+!define MUI_WELCOMEPAGE_TEXT "Close any running register and make a verified backup before upgrading.$\r$\n$\r$\nThis native Windows app includes Microsoft .NET and SQLite. Store data stays in LocalAppData\NarinPOS. Opening an older store upgrades its database.$\r$\n$\r$\nUse a test computer until hardware and recovery have been verified."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
@@ -22,10 +27,14 @@ BrandingText "Narin POS Desktop 3   |   Offline pilot"
 Function .onInit
   ${IfNot} ${IsNativeAMD64}
   ${AndIfNot} ${IsNativeARM64}
-    MessageBox MB_OK|MB_ICONSTOP "This installer requires x64 or ARM64 Windows."
+  ${AndIfNot} ${IsNativeIA32}
+    MessageBox MB_OK|MB_ICONSTOP "This installer requires x86, x64 or ARM64 Windows."
     Abort
   ${EndIf}
-  StrCpy $INSTDIR "$LOCALAPPDATA\Programs\NarinPOS3"
+  IfFileExists "$LOCALAPPDATA\Programs\NarinPOS3\NarinPOS.exe" 0 +3
+    MessageBox MB_OK|MB_ICONSTOP "Back up your store and uninstall Desktop 3.0 in Installed Apps before installing 3.1. Keep the separate NarinPOS data folder."
+    Abort
+  StrCpy $INSTDIR "$LOCALAPPDATA\Programs\NarinPOS31"
 FunctionEnd
 
 Section "Register"
@@ -33,6 +42,8 @@ Section "Register"
   SetOutPath "$INSTDIR"
   ${If} ${IsNativeARM64}
     File /r "${BUNDLE}/app/win-arm64/*"
+  ${ElseIf} ${IsNativeIA32}
+    File /r "${BUNDLE}/app/win-x86/*"
   ${Else}
     File /r "${BUNDLE}/app/win-x64/*"
   ${EndIf}
@@ -48,8 +59,8 @@ Section "Register"
   CreateShortcut "$SMPROGRAMS\Narin POS Desktop\Installation and recovery.lnk" "$INSTDIR\Installation.txt"
   CreateShortcut "$DESKTOP\Narin POS Desktop.lnk" "$INSTDIR\NarinPOS.exe" ""
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  WriteRegStr HKCU "${ARP}" "DisplayName" "Narin POS Desktop 3 Pilot"
-  WriteRegStr HKCU "${ARP}" "DisplayVersion" "3.0.0"
+  WriteRegStr HKCU "${ARP}" "DisplayName" "Narin POS Desktop 3.1 Pilot"
+  WriteRegStr HKCU "${ARP}" "DisplayVersion" "3.1.0"
   WriteRegStr HKCU "${ARP}" "DisplayIcon" "$INSTDIR\NarinPOS.exe"
   WriteRegStr HKCU "${ARP}" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'
   WriteRegDWORD HKCU "${ARP}" "NoModify" 1
@@ -58,7 +69,7 @@ SectionEnd
 
 Section "Uninstall"
   SetShellVarContext current
-  StrCmp $INSTDIR "$LOCALAPPDATA\Programs\NarinPOS3" +2
+  StrCmp $INSTDIR "$LOCALAPPDATA\Programs\NarinPOS31" +2
   Abort
   Delete "$DESKTOP\Narin POS Desktop.lnk"
   Delete "$SMPROGRAMS\Narin POS Desktop\Narin POS Desktop.lnk"
