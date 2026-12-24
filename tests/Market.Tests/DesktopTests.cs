@@ -96,7 +96,8 @@ public sealed class DesktopTests : IDisposable
     {
         Assert.Equal(12500,RegisterInput.Money("١٢٥٠٠"));
         Assert.Equal(12500,RegisterInput.Money("۱۲۵۰۰"));
-        foreach(var invalid in new[]{"1,250","1.25","-1","1e6","1000000000000001",""})
+        Assert.Equal(StoreLimits.Tender,RegisterInput.Money(StoreLimits.Tender.ToString()));
+        foreach(var invalid in new[]{"1,250","1.25","-1","1e6","8000000000000001",""})
             Assert.Throws<StoreError>(()=>RegisterInput.Money(invalid));
     }
 
@@ -115,9 +116,10 @@ public sealed class DesktopTests : IDisposable
     {
         Assert.Equal(375,RegisterInput.Quantity("٠٫٣٧٥",true));
         Assert.Equal(1,RegisterInput.Quantity("0.001",true));
-        Assert.Equal(1000000,RegisterInput.Quantity("1000",true));
+        Assert.Equal(StoreLimits.Stock,RegisterInput.Quantity("10000",true));
+        Assert.Equal(StoreLimits.Stock,RegisterInput.Quantity("10000000",false));
         Assert.Throws<StoreError>(()=>RegisterInput.Quantity("0.0001",true));
-        Assert.Throws<StoreError>(()=>RegisterInput.Quantity("1000.001",true));
+        Assert.Throws<StoreError>(()=>RegisterInput.Quantity("10000.001",true));
         Assert.Throws<StoreError>(()=>RegisterInput.Quantity("1.5",false));
     }
 

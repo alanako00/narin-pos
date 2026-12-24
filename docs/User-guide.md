@@ -33,7 +33,9 @@ Returns put stock back on the shelf. Inspect the actual merchandise. Record a se
 
 ## Stock, suppliers and purchase orders
 
-- Add supplier names and phone numbers under Suppliers. Add products under Inventory. Use a unique barcode for every product or expiry batch. Leading zeros are retained. Choose item or kg when creating the product. This unit stays fixed to protect previous receipts. Prices and costs are whole IQD per item or per kg. Maximum stock is 1,000,000 pieces or 1,000 kg per product.
+- Add supplier names and phone numbers under Suppliers. Add products under Inventory. Use a unique barcode for every product or expiry batch. Leading zeros are retained. Choose item or kg when creating the product. This unit stays fixed to protect previous receipts. Prices and costs are whole IQD per item or per kg, up to 500,000,000 IQD. Maximum stock is 10,000,000 pieces or 10,000 kg per product.
+
+The checkout and order limits are 1,000 different products per transaction. Each sale line can include up to 100,000 pieces or 10,000 kg, subject to stock. A sale before discounts is limited to 5 quadrillion IQD and combined cash and card tender to 8 quadrillion IQD. Opening cash and a single expense may each be up to 100 trillion IQD.
 - Enter category and brand names in the product editor. Existing names appear as suggestions. Use Categories & brands to rename an existing value across matching products.
 - Stock on hand is an absolute quantity. For a recount or write-off, edit that count and enter a reason. Check the movement icon or Movements for the signed change, employee, time and receipt number. A low-stock warning includes the threshold itself. The sold-out filter is a subset of low stock.
 - Enter the expiry date when relevant. The early warning covers today through seven days ahead. Sale is blocked from the following local calendar day. Use a separate product barcode for each expiry batch.

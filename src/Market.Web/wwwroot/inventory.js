@@ -1,4 +1,4 @@
-import {$,state as s,t,esc,btn,tool,fmt,money,stamp,serial,units,qty,rawQty,lineValue,id,num,field,hidden,select,dialog,notify,api,search,matches,expired,find,table,toolbar} from './ui.js';
+import {$,state as s,t,esc,btn,tool,fmt,money,stamp,serial,units,qty,rawQty,lineValue,id,num,field,hidden,select,dialog,notify,api,search,matches,expired,find,table,toolbar,limits} from './ui.js';
 
 const byGroup=field=>[...new Set(s.products.map(p=>p[field]).filter(Boolean))].sort();
 const supplierSelect=(value,mandatory=false)=>select('supplier',[['',t(mandatory?'Select supplier':'None')],...s.suppliers.map(x=>[x.id,x.name])],value,mandatory?'required':'');
@@ -25,13 +25,13 @@ function productForm(key){
     <div class="pair">${field('Barcode','barcode',p?.barcode,'required maxlength="64"')}<label>${t('Unit')}${select('unit',[['item',t('item')],['kg',t('kg')]],p?.weighted?'kg':'item',p?'disabled':'')}</label></div>
     <div class="pair">${group('category','Category')}${group('brand','Brand')}</div>
     <div class="pair">${num('Unit cost (IQD)','cost',p?.cost)}${num('Sale price (IQD)','price',p?.price,1)}</div>
-    <div class="pair">${num('Stock on hand','stock',p?qty(p.stock,p):0,0,1000000)}${num('Low-stock level','minimum',p?qty(p.minimum,p):5,0,1000000)}</div>
+    <div class="pair">${num('Stock on hand','stock',p?qty(p.stock,p):0,0,limits.stock)}${num('Low-stock level','minimum',p?qty(p.minimum,p):5,0,limits.stock)}</div>
     <div class="pair">${field('Expiry','expiry',p?.expiry,'type="date"')}<label>${t('Supplier')}${supplierSelect(p?.supplier)}</label></div>
     ${p?field('Stock adjustment reason','reason','','maxlength="120"'):''}
     ${hidden('id',p?.id)}${hidden('revision',p?.revision||0)}`,'product','Save product');
   const unit=$('[name=unit]');
   unit.onchange=()=>{for(const el of [$('#product [name=stock]'),$('[name=minimum]')]){
-    el.step=unit.value==='kg'?0.001:1;el.max=unit.value==='kg'?1000:1000000;
+    el.step=unit.value==='kg'?0.001:1;el.max=unit.value==='kg'?limits.stock/1000:limits.stock;
   }};
   unit.onchange();
 }
@@ -48,13 +48,13 @@ function addLine(){
   const line=document.createElement('div');
   line.className='poLine';
   line.innerHTML=`<div class="buttons">${productSelect('product','',true)}${tool('removeLine','trash','Remove')}</div>
-    <div class="pair">${num('Quantity','quantity',1,1,1000000)}${num('Unit cost (IQD)','cost',0)}</div>${field('Expiry','expiry','','type="date"')}`;
+    <div class="pair">${num('Quantity','quantity',1,1,limits.stock)}${num('Unit cost (IQD)','cost',0)}</div>${field('Expiry','expiry','','type="date"')}`;
   $('#poLines').append(line);
   line.querySelector('select').onchange=e=>{
     const p=find(e.target.value);
     if(!p)return;
     const q=line.querySelector('[name=quantity]');
-    q.max=p.weighted?1000:1000000;q.step=q.min=p.weighted?0.001:1;
+    q.max=p.weighted?limits.stock/1000:limits.stock;q.step=q.min=p.weighted?0.001:1;
     line.querySelector('[name=cost]').value=p.cost;
     line.querySelector('[name=expiry]').value=p.expiry||'';
   };

@@ -1,11 +1,11 @@
 import {directPrint} from "./thermal.js";
 import {desktop,prefs,transient,persist,setCart} from './platform.js';
-import {$,state as s,t,esc,btn,tool,icon,fmt,money,stamp,serial,units,qty,rawQty,lineValue,id,num,tick,select,dialog,notify,api,search,matches,expired,find,table} from './ui.js';
+import {$,state as s,t,esc,btn,tool,icon,fmt,money,stamp,serial,units,qty,rawQty,lineValue,id,num,tick,select,dialog,notify,api,search,matches,expired,find,table,limits} from './ui.js';
 import {picture} from './art.js';
 
 let receipt;
 const total=()=>s.cart.reduce((v,x)=>v+lineValue(x.quantity,x.price,x),0);
-const available=p=>Math.min(p.stock,p.weighted?1000000:10000);
+const available=p=>Math.min(p.stock,p.weighted?limits.stock:limits.pieces);
 export function checkout(){
   const options=['',...new Set(s.products.map(p=>p.category))];
   $('#view').innerHTML=`<div class="checkout"><section class="shelf">
@@ -29,6 +29,9 @@ export function grid(){
 function setQuantity(p,q){
   if(q>available(p)||expired(p))return notify('No more units available.');
   const line=s.cart.find(x=>x.id===p.id);
+  if(q>0&&!line&&s.cart.length>=limits.lines)return notify('Check product quantities and duplicates.');
+  if(q>0&&total()-(line?lineValue(line.quantity,line.price,line):0)+lineValue(q,p.price,p)>limits.sale)
+    return notify('Sale total exceeds the limit.');
   if(line)line.quantity=q;else if(q>0)s.cart.push({...p,quantity:q});
   s.cart=s.cart.filter(x=>x.quantity>0);
   basket();$('#search').focus({preventScroll:true});
@@ -63,7 +66,7 @@ function charge(){
   if(!s.cart.length)return;
   dialog('Payment',`<div class="summary">${t('Total due')}<h1 id="due">${money(total())}</h1></div>
     <div class="pair">${num('Discount (IQD)','discount',0,0,total()-1)}${num('Card (IQD)','card',0,0,total())}</div>
-    ${num('Cash received (IQD)','cash',total(),0,1000000000000000)}
+    ${num('Cash received (IQD)','cash',total(),0,limits.tender)}
     <div class="between"><strong>${t('Change')}</strong><strong id="change">${money(0)}</strong></div>
     ${desktop?select('Printer',[['dialog',t('Print dialog')],['384','ESC/POS · 384 dots · '+t('Default printer')],['576','ESC/POS · 576 dots · '+t('Default printer')]],prefs.printer):''}
     ${tick('print',desktop?'Print after payment':'Open print dialog after payment',prefs.print==='yes')}
@@ -73,6 +76,7 @@ function charge(){
   $('#charge').oninput=e=>{
     const due=total()-Number(discount.value);
     card.max=due;
+    cash.max=limits.tender-Number(card.value);
     const remaining=Math.max(0,due-Number(card.value));
     if(e.target===card||e.target===discount)cash.value=remaining;
     $('#due').textContent=money(due);

@@ -51,7 +51,6 @@ public sealed partial class Shop
     record Entry(string Id, string Name, string Barcode, int Quantity, long Price, long Cost, long Net, long Basis);
 
     static long Round(decimal amount, long divisor) => (long)Math.Round(amount / divisor, 0, MidpointRounding.AwayFromZero);
-    static long Prorate(long total, long part, long whole) => Round((decimal)total * part, whole);
 
     static Entry PriceLine(SqliteConnection db, Item item, string today)
     {
@@ -61,7 +60,7 @@ public sealed partial class Shop
         if (x.Name == null) throw new StoreError("Product not found.");
         if (x.Price != item.Price) throw new StoreError("Price changed. Refresh and review the sale.");
         if (x.Expiry != null && string.CompareOrdinal(x.Expiry, today) < 0) throw new StoreError("Cannot sell expired stock.");
-        if (!x.Weighted && item.Quantity > 10000) throw new StoreError("Maximum 10,000 units per line.");
+        if (!x.Weighted && item.Quantity > StoreLimits.PiecesPerSaleLine) throw new StoreError("Maximum 100,000 units per line.");
         var scale = x.Weighted ? 1000 : 1;
         var gross = Round(x.Price * item.Quantity, scale);
         if (gross == 0) throw new StoreError("Increase quantity to at least 1 IQD.");
@@ -79,7 +78,7 @@ public sealed partial class Shop
         var q = sold.Returned + item.Quantity;
         // Reserve the last dinar until all of a very small weighted line is returned.
         var net = (long)((decimal)sold.Net * q / sold.Quantity) - sold.Refunded;
-        var basis = Prorate(prior.Basis, q, sold.Quantity) - Prorate(prior.Basis, sold.Returned, sold.Quantity);
+        var basis = MoneyMath.Prorate(prior.Basis, q, sold.Quantity) - MoneyMath.Prorate(prior.Basis, sold.Returned, sold.Quantity);
         return new(item.Id, sold.Name, sold.Barcode, item.Quantity, sold.Price, prior.Cost, net, basis);
     }
 
@@ -93,7 +92,7 @@ public sealed partial class Shop
         {
             var line = items[i];
             accrued += line.Net;
-            var share = Prorate(discount, accrued, gross);
+            var share = MoneyMath.Prorate(discount, accrued, gross);
             items[i] = line with { Net = line.Net - (share - allocated) };
             if (items[i].Net < 1) throw new StoreError("Discount leaves a line below 1 IQD.");
             allocated = share;
@@ -104,8 +103,8 @@ public sealed partial class Shop
     {
         var refund = payment.Original != null;
         Authorize(db, user, refund);
-        if (payment.Id == Guid.Empty || payment.Items is not { Length: > 0 and <= 200 } ||
-           payment.Items.Any(i => i == null || i.Quantity is < 1 or > 1000000 || string.IsNullOrWhiteSpace(i.Id)) ||
+        if (payment.Id == Guid.Empty || payment.Items is not { Length: > 0 and <= StoreLimits.TransactionLines } ||
+           payment.Items.Any(i => i == null || i.Quantity is < 1 or > StoreLimits.Stock || string.IsNullOrWhiteSpace(i.Id)) ||
            payment.Items.DistinctBy(x => x.Id).Count() != payment.Items.Length)
             throw new StoreError("Check product quantities and duplicates.");
         var id = payment.Id.ToString("N");
@@ -121,13 +120,14 @@ public sealed partial class Shop
         if (original?.Original != null || (refund && (payment.Discount != 0 || payment.Card != 0)))
             throw new StoreError("Refunds must use the original sale.");
         var lines = payment.Items.Select(x => original == null ? PriceLine(db, x, Day(now)) : ReturnLine(db, x, original)).ToList();
+        if (lines.Sum(x => x.Net) > StoreLimits.SaleTotal) throw new StoreError("Sale total exceeds the limit.");
         Discount(lines, payment.Discount);
         var total = lines.Sum(x => x.Net);
         if (total <= 0) throw new StoreError("Combine small returns into one refund worth at least 1 IQD.");
         var card = original == null ? payment.Card :
-            Prorate(original.Card, original.Refunded + total, original.Total) - original.CardRefunded;
+            MoneyMath.Prorate(original.Card, original.Refunded + total, original.Total) - original.CardRefunded;
         var cash = refund ? total - card : payment.Cash;
-        if (card < 0 || card > total || cash < total - card || cash > 1000000000000000)
+        if (card < 0 || card > total || cash < total - card || cash > StoreLimits.Tender - card)
             throw new StoreError("Check cash and card amounts.");
         var shift = EnsureShift(db, user, now);
         db.Run("""
@@ -139,8 +139,8 @@ public sealed partial class Shop
             var delta = refund ? x.Quantity : -x.Quantity;
             if (db.Run("""
                 UPDATE product SET stock=stock+@p0,revision=revision+1
-                WHERE id=@p1 AND stock+@p0 BETWEEN 0 AND 1000000
-                """, delta, x.Id) != 1) throw new StoreError($"Check available stock for {x.Name}.");
+                WHERE id=@p1 AND stock+@p0 BETWEEN 0 AND @p2
+                """, delta, x.Id, StoreLimits.Stock) != 1) throw new StoreError($"Check available stock for {x.Name}.");
             db.Run("""
                 INSERT INTO line(receipt,product,name,barcode,quantity,price,cost,net,basis)
                 VALUES(@p0,@p1,@p2,@p3,@p4,@p5,@p6,@p7,@p8)

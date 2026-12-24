@@ -151,6 +151,9 @@ Remove|حذف|سڕینەوە
 Quantity|الكمية|بڕ
 Type quantity and press Enter|اكتب الكمية واضغط Enter|بڕ بنووسە و Enter دابگرە
 Qty|كمية|بڕ
+Sale total exceeds the limit.|يتجاوز إجمالي البيع الحد المسموح.|کۆی فرۆشتن لە سنووری ڕێگەپێدراو زیاترە.
+Maximum 100,000 units per line.|الحد الأقصى 100,000 وحدة لكل سطر.|زۆرترین بڕ ١٠٠٬٠٠٠ دانە بۆ هەر ڕیزێکە.
+Check product quantities and duplicates.|تحقق من كميات المنتجات والتكرار.|بڕ و دووبارەبوونەوەی کاڵاکان بپشکنە.
 Scan with camera|المسح بالكاميرا|سکان بە کامێرا
 Barcode scanner|قارئ الباركود|بارکۆدخوێنەر
 Device scanner|قارئ الباركود الخارجي|بارکۆدخوێنەری دەرەکی

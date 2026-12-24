@@ -32,7 +32,7 @@ public sealed partial class Shop
             if (active.Day != Day(at)) throw new StoreError("Close the previous day’s shift first.");
             return active.Id;
         }
-        if (opening is < 0 or > 1000000000000) throw new StoreError("Invalid opening cash.");
+        if (opening is < 0 or > StoreLimits.OpeningCashOrExpense) throw new StoreError("Invalid opening cash.");
         var id = Key();
         db.Run("INSERT INTO shift(id,employee,day,opened,opening) VALUES(@p0,@p1,@p2,@p3,@p4)",
             id, user, Day(at), at.ToString("O"), opening ?? 0);
@@ -49,7 +49,7 @@ public sealed partial class Shop
     public Shift CloseShift(string user, CloseCount count) => Write(db =>
     {
         var staff = Authorize(db, user);
-        if (count.Amount is < 0 or > 1000000000000000) throw new StoreError("Invalid closing cash.");
+        if (count.Amount is < 0 or > StoreLimits.Tender) throw new StoreError("Invalid closing cash.");
         if (db.Run("""
             UPDATE shift SET counted=@p0,closed=@p1,closed_by=@p2
             WHERE id=@p3 AND closed IS NULL AND (employee=@p2 OR @p4=1)
@@ -63,7 +63,7 @@ public sealed partial class Shop
     public bool Spend(string user, Expense cost) => Write(db =>
     {
         Authorize(db, user, true);
-        if (cost.Id == Guid.Empty || cost.Amount is <= 0 or > 1000000000000) throw new StoreError("Invalid expense.");
+        if (cost.Id == Guid.Empty || cost.Amount is <= 0 or > StoreLimits.OpeningCashOrExpense) throw new StoreError("Invalid expense.");
         var now = Now;
         var shift = cost.Drawer ? EnsureShift(db, user, now) : null;
         db.Run("INSERT INTO expense VALUES(@p0,@p1,@p2,@p3,@p4,@p5,@p6)", cost.Id.ToString("N"), user,

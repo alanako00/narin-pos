@@ -1,5 +1,5 @@
 import {desktop,request} from './platform.js';
-import {$,state as s,t,esc,btn,fmt,money,units,id,num,field,tick,hidden,select,dialog,api,table,toolbar} from './ui.js';
+import {$,state as s,t,esc,btn,fmt,money,units,id,num,field,tick,hidden,select,dialog,api,table,toolbar,limits} from './ui.js';
 import {savePDF} from './pdf.js';
 
 let report,detail='Daily',limit=100;
@@ -42,7 +42,7 @@ export async function reports(){
   render();
 }
 export async function reportAction(cmd,k){
-  if(cmd==='expense')dialog('Add expense',hidden('reference',id())+field('Reason','reason')+num('Amount','amount','',1,1000000000000)+tick('drawer','From drawer'),'expense');
+  if(cmd==='expense')dialog('Add expense',hidden('reference',id())+field('Reason','reason')+num('Amount','amount','',1,limits.openingExpense)+tick('drawer','From drawer'),'expense');
   if(cmd==='detail'){detail=k;limit=100;render();}
   if(cmd==='nextRows'){limit+=100;render();}
   if(cmd==='excel')return request('desktop/excel',s.period);

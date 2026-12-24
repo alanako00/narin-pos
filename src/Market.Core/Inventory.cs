@@ -40,8 +40,8 @@ public sealed partial class Shop
     public long OrderStock(string user, Order order) => Write(db =>
     {
         Authorize(db, user, true);
-        if (order.Id == Guid.Empty || order.Items is not { Length: > 0 and <= 200 } ||
-           order.Items.Any(i => i == null || i.Quantity is < 1 or > 1000000 || i.Cost is < 0 or > 100000000) ||
+        if (order.Id == Guid.Empty || order.Items is not { Length: > 0 and <= StoreLimits.TransactionLines } ||
+           order.Items.Any(i => i == null || i.Quantity is < 1 or > StoreLimits.Stock || i.Cost is < 0 or > StoreLimits.UnitPrice) ||
            order.Items.DistinctBy(x => x.Product).Count() != order.Items.Length)
             throw new StoreError("Choose distinct products and valid quantities.");
         var id = order.Id.ToString("N");
@@ -87,7 +87,7 @@ public sealed partial class Shop
         {
             var p = db.Query("SELECT stock,cost,expiry FROM product WHERE id=@p0",
                 r => (Stock: r.GetInt64(0), Cost: r.GetInt64(1), Expiry: r.IsDBNull(2) ? null : r.GetString(2)), item.Product).Single();
-            if (p.Stock + item.Quantity > 1000000) throw new StoreError("Stock limit exceeded.");
+            if (p.Stock + item.Quantity > StoreLimits.Stock) throw new StoreError("Stock limit exceeded.");
             if (p.Stock > 0 && p.Expiry != item.Expiry)
                 throw new StoreError("Use a separate product for a different expiry date.");
             if (item.Expiry != null && string.CompareOrdinal(item.Expiry, Day(Now)) < 0)

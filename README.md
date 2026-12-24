@@ -4,7 +4,7 @@
 
 **This Ubuntu PC** — open Narin POS Desktop in the application menu or run `./start.sh`. The personal application lives in `~/.local/lib/narin-pos`. Store data stays separate in `~/.local/share/NarinPOS`. No Linux distribution archive is generated.
 
-Make a verified backup before upgrading. Close previous versions first. Only use one register per store folder. Version 2 and 3 stores share the database schema. Version 1 stores upgrade after a verified snapshot.
+Make a verified backup before upgrading. Close previous versions first. Only use one register per store folder. Database schemas 1 and 2 upgrade to schema 3 after a verified snapshot. Schema 3 expands inventory and transaction limits.
 
 Read [installation and recovery](docs/Installation.md) and the [operator guide](docs/User-guide.md). F2 selects search, F4 opens payment and F11 toggles full screen.
 

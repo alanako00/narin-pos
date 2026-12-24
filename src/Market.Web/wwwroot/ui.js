@@ -4,6 +4,8 @@ import {t,lang} from './languages.js';
 export {t,lang,icon};
 export const $=s=>document.querySelector(s), app=$('#app'),modal=$('#modal');
 export const state={store:null,user:null,products:[],cart:[],page:'Checkout',query:'',category:'',limit:60,offset:0,filter:'',shifts:[],suppliers:[],period:'',product:''};
+// Mirrors StoreLimits in the shared database service.
+export const limits={stock:10000000,unitPrice:500000000,pieces:100000,lines:1000,sale:5000000000000000,tender:8000000000000000,openingExpense:100000000000000};
 export const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const fmt=v=>Number(v).toLocaleString('en-US',{maximumFractionDigits:3});
 export const money=v=>fmt(v)+' '+t('IQD');
@@ -19,7 +21,7 @@ export const id=()=>crypto.randomUUID?.()??'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx
 export const btn=(action,label,cls='',attr='')=>`<button type="button" class="${cls}" data-do="${esc(action)}" ${attr}>${t(label)}</button>`;
 export const tool=(action,ic,title)=>btn(action,icon(ic),'tool',`title="${t(title)}" aria-label="${t(title)}"`);
 export const field=(label,name,value='',attrs='required')=>`<label>${t(label)}<input name="${name}" value="${esc(value)}" ${attrs}></label>`;
-export const num=(label,name,value,min=0,max=100000000,step=1)=>field(label,name,value,`required type="number" min="${min}" max="${max}" step="${step}"`);
+export const num=(label,name,value,min=0,max=limits.unitPrice,step=1)=>field(label,name,value,`required type="number" min="${min}" max="${max}" step="${step}"`);
 export const pass=(label,name='password')=>field(label,name,'','required type="password" maxlength="128" minlength="10" autocomplete="new-password"');
 export const hidden=(name,v)=>`<input type="hidden" name="${name}" value="${esc(v)}">`;
 export const tick=(name,label,on=false)=>`<label class="tick"><input type="checkbox" name="${name}" ${on?'checked':''}>${t(label)}</label>`;

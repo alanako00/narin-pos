@@ -146,8 +146,8 @@ public sealed partial class Shop
     public string SaveProduct(string user, Product p) => Write(db =>
     {
         Authorize(db, user, true);
-        if (p.Cost is null or < 0 or > 100000000 || p.Price is < 1 or > 100000000 ||
-            p.Stock is < 0 or > 1000000 || p.Minimum is < 0 or > 1000000)
+        if (p.Cost is null or < 0 or > StoreLimits.UnitPrice || p.Price is < 1 or > StoreLimits.UnitPrice ||
+            p.Stock is < 0 or > StoreLimits.Stock || p.Minimum is < 0 or > StoreLimits.Stock)
             throw new StoreError("Check price, cost, stock and minimum values.");
         p = p with { Expiry = Expiry(p.Expiry), Brand = string.IsNullOrWhiteSpace(p.Brand) ? "" : Required(p.Brand, 60) };
         Audit(db, user, p.Id == null ? "New product" : "Edit product", $"{p.Barcode} · {p.Name} · {p.Price} IQD");

@@ -18,7 +18,7 @@ internal static class RegisterInput
     internal static long Money(string value)
     {
         if (!long.TryParse(Normalize(value),NumberStyles.None,CultureInfo.InvariantCulture,out var amount)
-            || amount>1_000_000_000_000_000)
+            || amount>StoreLimits.Tender)
             throw new StoreError("Enter a whole amount in IQD.");
         return amount;
     }
@@ -29,10 +29,10 @@ internal static class RegisterInput
         var text=Normalize(value);
         int point=text.IndexOf('.');
         if ((point>=0&&(!weighted||text.Length-point>4)) ||
-            !decimal.TryParse(text,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var units) || units>1_000_000)
+            !decimal.TryParse(text,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var units) || units>StoreLimits.Stock)
             throw new StoreError("Check product quantities and duplicates.");
         if(weighted)units*=1000;
-        if(units>1_000_000)throw new StoreError("Check product quantities and duplicates.");
+        if(units>StoreLimits.Stock)throw new StoreError("Check product quantities and duplicates.");
         return (int)units;
     }
     internal static long Value(int quantity,long price,bool weighted)=>

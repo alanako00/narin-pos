@@ -207,6 +207,77 @@ public sealed class UpgradeTests : IDisposable
     }
 
     [Fact]
+    public void VersionTwoUpgradePreservesReferencedProductsAndExpandsStock()
+    {
+        var legacy = Directory.CreateDirectory(Path.Combine(dir, "version-two")).FullName;
+        using (var db = new SqliteConnection($"Data Source={legacy}/market.db;Pooling=False"))
+        {
+            db.Open();
+            using var sql = db.CreateCommand();
+            foreach (var scriptName in new[] {"Schema", "Upgrade"})
+            {
+                using var script = new StreamReader(typeof(Shop).Assembly.GetManifestResourceStream($"Market.Core.{scriptName}.sql")!);
+                sql.CommandText = script.ReadToEnd();
+                sql.ExecuteNonQuery();
+            }
+            sql.CommandText = """
+                INSERT INTO store VALUES(1,'b','Store');
+                INSERT INTO employee(id,name,hash,manager) VALUES('u','Owner','fake',1);
+                INSERT INTO supplier VALUES('s','Supplier','');
+                INSERT INTO product(id,barcode,name,category,cost,price,stock,minimum,supplier)
+                    VALUES('p','001','Bread','Food',500,1000,1,0,'s');
+                INSERT INTO receipt(number,id,branch,employee,occurred,day,total,cash,request)
+                    VALUES(1,'r','b','u','2025-01-01','2025-01-01',1000,1200,'{}');
+                INSERT INTO line(receipt,product,name,barcode,quantity,price,cost,net,basis)
+                    VALUES('r','p','Bread','001',1,1000,500,1000,500);
+                INSERT INTO movement VALUES('m','p','u',NULL,'2025-01-01',2,'Opening');
+                INSERT INTO movement VALUES('n','p','u','r','2025-01-01',-1,'Sale');
+                INSERT INTO purchase(number,id,supplier,employee,created,state)
+                    VALUES(1,'po','s','u','2025-01-01','Pending');
+                INSERT INTO purchase_item VALUES('po','p',1000000,500,NULL);
+                """;
+            sql.ExecuteNonQuery();
+        }
+        var upgraded = new Shop(legacy);
+        Assert.Equal(1000, upgraded.Details("u", "r").Total);
+        Assert.Equal(1, upgraded.Catalog("u").Single().Stock);
+        upgraded.FinishOrder("u", "po", true);
+        var item = upgraded.Catalog("u").Single();
+        Assert.Equal(1000001, item.Stock);
+        upgraded.SaveProduct("u", item with {Stock=StoreLimits.Stock, Price=StoreLimits.UnitPrice, Cost=StoreLimits.UnitPrice});
+        Assert.Equal(StoreLimits.Stock, upgraded.Catalog("u").Single().Stock);
+        Assert.Single(Directory.GetFiles(Path.Combine(legacy,"backups"),"before-upgrade-*.db"));
+        var copy = Shop.Restore(upgraded.Backup("u"),Path.Combine(dir,"expanded-recovery"));
+        Assert.Equal(StoreLimits.Stock, copy.Catalog("u").Single().Stock);
+        Assert.Equal(1000, copy.Details("u","r").Total);
+    }
+
+    [Fact]
+    public void ExpandedSaleAndRefundKeepExactLargeAmounts()
+    {
+        var items=new List<Item>();
+        for(int i=0;i<StoreLimits.TransactionLines;i++)
+        {
+            var id=shop.SaveProduct(owner,new(null,$"large-{i}",$"Bulk {i}","Wholesale",
+                300000000,StoreLimits.UnitPrice,StoreLimits.Stock,0,null));
+            items.Add(new Item(id,10000,StoreLimits.UnitPrice));
+        }
+        var excess=items.ToArray();
+        excess[0]=excess[0] with {Quantity=10001};
+        Assert.Throws<StoreError>(()=>shop.Pay(owner,new Payment(Guid.NewGuid(),excess,StoreLimits.Tender)));
+        const long discount=1_000_000_000_000_000;
+        const long card=2_000_000_000_000_000;
+        var sale=shop.Pay(owner,new Payment(Guid.NewGuid(),items.ToArray(),StoreLimits.Tender-card,null,discount,card));
+        Assert.Equal(StoreLimits.TransactionLines,sale.Items!.Count);
+        Assert.Equal(4_000_000_000_000_000,sale.Total);
+        Assert.Equal(4_000_000_000_000_000,sale.Change);
+        var refund=shop.Pay(owner,new Payment(Guid.NewGuid(),items.Select(x=>x with {Quantity=5000}).ToArray(),0,sale.Id));
+        Assert.Equal(2_000_000_000_000_000,refund.Total);
+        Assert.Equal(1_000_000_000_000_000,refund.Card);
+        Assert.Equal(StoreLimits.Stock-5000,shop.Catalog(owner).Single(x=>x.Id==items[0].Id).Stock);
+    }
+
+    [Fact]
     public void WorkbookContainsXmlSheetsAndLiteralProductNames()
     {
         shop.SaveProduct(owner, P with { Name = "=1+2" });

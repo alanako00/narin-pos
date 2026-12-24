@@ -1,16 +1,16 @@
 import {desktop,request,signOut} from './platform.js';
-import {$,state as s,t,esc,btn,tool,icon,fmt,money,stamp,num,field,pass,hidden,dialog,api,table,toolbar,notify} from './ui.js';
+import {$,state as s,t,esc,btn,tool,icon,fmt,money,stamp,num,field,pass,hidden,dialog,api,table,toolbar,notify,limits} from './ui.js';
 
 export const role=m=>m.owner?'Owner':m.manager?'Manager':'Cashier';
 const password=()=>pass('Current password','current');
 export function adminAction(cmd,key,arg){
   switch(cmd){
     case 'folder':return request('desktop/folder').then(folder=>{if(folder)$('#backup').elements.folder.value=folder;});
-    case 'openShift':dialog('Open shift',num('Starting cash','amount',0,0,1000000000000),'openShift','Open shift');break;
+    case 'openShift':dialog('Open shift',num('Starting cash','amount',0,0,limits.openingExpense),'openShift','Open shift');break;
     case 'closeShift':{
       const shift=s.shifts.find(x=>x.id===key);
       dialog('Close shift',hidden('reference',key)+`<div class="summary">${esc(shift.name)} · ${t('Expected')}<h2>${money(shift.expected)}</h2></div>`+
-        num('Counted','amount','',0,1000000000000000)+'<strong id="variance"></strong>','closeShift','Close shift');
+        num('Counted','amount','',0,limits.tender)+'<strong id="variance"></strong>','closeShift','Close shift');
       $('[name=amount]').oninput=e=>$('#variance').textContent=t('Difference')+' '+money(e.target.value-shift.expected);
       break;
     }

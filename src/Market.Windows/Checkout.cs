@@ -62,8 +62,11 @@ internal sealed partial class Register
             if(count<=0){if(index>=0)cart.RemoveAt(index);}
             else
             {
-                if(count>p.Stock||(!p.Weighted&&count>10000))throw new StoreError("No more units available.");
+                if(count>p.Stock||(!p.Weighted&&count>StoreLimits.PiecesPerSaleLine))throw new StoreError("No more units available.");
                 if(p.Expiry!=null&&string.CompareOrdinal(p.Expiry,Today)<0)throw new StoreError("Cannot sell expired stock.");
+                if(index<0&&cart.Count>=StoreLimits.TransactionLines)throw new StoreError("Check product quantities and duplicates.");
+                if(cart.Sum(x=>x.Value)-(index<0?0:cart[index].Value)+RegisterInput.Value(count,p.Price,p.Weighted)>StoreLimits.SaleTotal)
+                    throw new StoreError("Sale total exceeds the limit.");
                 if(index>=0)cart[index]=new(p,count);else cart.Add(new(p,count));
             }
             pending=null;
@@ -226,11 +229,12 @@ internal sealed partial class Register
         {
             try
             {
-                long net=sum-RegisterInput.OptionalMoney(discount.Text),remaining=net-RegisterInput.OptionalMoney(card.Text);
+                long cardAmount=RegisterInput.OptionalMoney(card.Text);
+                long net=sum-RegisterInput.OptionalMoney(discount.Text),remaining=net-cardAmount;
                 due.Text=T("Total due")+"   "+Cash(net);
                 if(exact)cash.Text=Math.Max(0,remaining).ToString(Inv);
-                long over=Money(cash)-remaining;
-                change.Text=remaining<0||net<=0?T("Check cash and card amounts."):
+                long cashAmount=Money(cash),over=cashAmount-remaining;
+                change.Text=remaining<0||net<=0||cashAmount>StoreLimits.Tender-cardAmount?T("Check cash and card amounts."):
                     over<0?T("Insufficient cash"):T("Change")+"   "+Cash(over);
             }
             catch(StoreError){change.Text=T("Check cash and card amounts.");}
@@ -309,7 +313,7 @@ internal sealed partial class Register
                 net+=(long)((decimal)x.Net*(x.Returned+q)/x.Quantity)-x.Refunded;
             }
             if(items.Count==0)throw new StoreError("Select at least one item.");
-            var card=(long)decimal.Round((decimal)r.Card*(r.Refunded+net)/r.Total,0,MidpointRounding.AwayFromZero)-r.CardRefunded;
+            var card=MoneyMath.Prorate(r.Card,r.Refunded+net,r.Total)-r.CardRefunded;
             if(!Confirm(T("Confirm refund")+"\n"+T("Cash")+"   "+Cash(net-card)+"\n"+T("Card")+"   "+Cash(card)))
                 throw new StoreError("Cancelled");
             refund=store.Pay(Id,new Payment(reference,items.ToArray(),0,r.Id));

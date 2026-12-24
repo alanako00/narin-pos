@@ -7,5 +7,6 @@
     <PackageReference Include="Microsoft.Extensions.Identity.Core" Version="10.0.16" />
     <EmbeddedResource Include="Schema.sql" />
     <EmbeddedResource Include="Upgrade.sql" />
+    <EmbeddedResource Include="ExpandLimits.sql" />
   </ItemGroup>
 </Project>

@@ -55,18 +55,25 @@ public sealed partial class Shop
         file = Path.Combine(directory, "market.db");
         using var db = Connect(file);
         var version = db.Value<long>("PRAGMA user_version");
-        if (version is < 0 or > 2) throw new StoreError("Unsupported database version.");
+        if (version is < 0 or > 3) throw new StoreError("Unsupported database version.");
         if (version == 0 && db.Value<long>("SELECT COUNT(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'") > 0)
             throw new StoreError("Unrecognized database.");
         if (version > 0) Check(db, false);
-        if (version == 1) Snapshot(db, true, prefix: "before-upgrade", allowEmptyLegacy: true);
+        if (version is 1 or 2) Snapshot(db, true, prefix: "before-upgrade", allowUninitialized: true);
         db.Run("PRAGMA journal_mode=WAL");
+        if (version < 3) db.Run("PRAGMA foreign_keys=OFF");
         using var tx = db.BeginTransaction();
         version = db.Value<long>("PRAGMA user_version");
         if (version == 0) ExecuteScript(db, "Schema");
         if (version <= 1) ExecuteScript(db, "Upgrade");
-        if (version == 1) Audit(db, null, "Upgrade", "Schema 1 to 2");
+        if (version <= 2)
+        {
+            ExecuteScript(db, "ExpandLimits");
+            if (version > 0) Audit(db, null, "Upgrade", $"Schema {version} to 3");
+            Check(db, true, allowUninitialized: true);
+        }
         tx.Commit();
+        db.Run("PRAGMA foreign_keys=ON");
         db.Run("PRAGMA optimize");
     }
 
@@ -111,23 +118,28 @@ public sealed partial class Shop
         return result;
     }
 
-    static void Check(SqliteConnection db, bool full, bool allowEmptyLegacy = false)
+    static void Check(SqliteConnection db, bool full, bool allowUninitialized = false)
     {
+        var version = db.Value<long>("PRAGMA user_version");
         if (db.Value<string>(full ? "PRAGMA integrity_check" : "PRAGMA quick_check") != "ok" ||
            db.Value<long>("SELECT COUNT(*) FROM pragma_foreign_key_check") != 0 ||
-           db.Value<long>("PRAGMA user_version") is not (1 or 2))
+           version is not (1 or 2 or 3))
             throw new StoreError("Database verification failed.");
         if (!full) return;
         // An earlier version could create its schema before initial store setup.
         // Preserve that empty database during upgrade without relaxing normal
         // backup or restore checks for initialized stores.
-        if (allowEmptyLegacy && db.Value<long>("PRAGMA user_version") == 1 &&
+        if (allowUninitialized &&
             db.Value<long>("""
                 SELECT (SELECT count(*) FROM store)+(SELECT count(*) FROM employee)+
                     (SELECT count(*) FROM supplier)+(SELECT count(*) FROM product)+
                     (SELECT count(*) FROM receipt)+(SELECT count(*) FROM line)+
                     (SELECT count(*) FROM movement)
-                """) == 0)
+                """) == 0 &&
+            (version == 1 || db.Value<long>("""
+                SELECT (SELECT count(*) FROM shift)+(SELECT count(*) FROM expense)+
+                    (SELECT count(*) FROM purchase)+(SELECT count(*) FROM purchase_item)
+                """) == 0))
             return;
         if (db.Value<long>("SELECT count(*) FROM store") != 1 ||
            db.Value<long>("SELECT count(*) FROM employee WHERE manager=1 AND active=1") != 1 ||
@@ -136,7 +148,7 @@ public sealed partial class Shop
               (SELECT sum(delta) FROM movement m WHERE p.id=m.product),0)
             """) != 0)
             throw new StoreError("Invalid store, owner or stock balance.");
-        var amount = db.Value<long>("PRAGMA user_version") == 1 ? "quantity*price" : "net";
+        var amount = version == 1 ? "quantity*price" : "net";
         if (db.Value<long>($"SELECT count(*) FROM receipt r WHERE total<>COALESCE((SELECT SUM({amount}) FROM line WHERE receipt=r.id),0)") != 0)
             throw new StoreError("Invalid receipt balance.");
     }
@@ -157,7 +169,7 @@ public sealed partial class Shop
     }
 
     string Snapshot(SqliteConnection db, bool manual, string? folder = null, string prefix = "manual",
-        bool allowEmptyLegacy = false)
+        bool allowUninitialized = false)
     {
         lock (backupLock)
         {
@@ -167,14 +179,14 @@ public sealed partial class Shop
             var path = Path.Combine(dir, name);
             if (!manual && lastBackupDay == day && File.Exists(path)) return path;
             Directory.CreateDirectory(dir);
-            if (!File.Exists(path)) CopyVerified(db, path, allowEmptyLegacy);
-            else { using var old = Connect(path, true); Check(old, true, allowEmptyLegacy); }
+            if (!File.Exists(path)) CopyVerified(db, path, allowUninitialized);
+            else { using var old = Connect(path, true); Check(old, true, allowUninitialized); }
             if (!manual) lastBackupDay = day;
             return path;
         }
     }
 
-    static void CopyVerified(SqliteConnection db, string path, bool allowEmptyLegacy = false)
+    static void CopyVerified(SqliteConnection db, string path, bool allowUninitialized = false)
     {
         var tmp = path + "." + Key() + ".tmp";
         try
@@ -183,9 +195,9 @@ public sealed partial class Shop
             {
                 db.BackupDatabase(copy);
                 copy.Run("PRAGMA journal_mode=DELETE");
-                Check(copy, true, allowEmptyLegacy);
+                Check(copy, true, allowUninitialized);
             }
-            using (var check = Connect(tmp, true)) Check(check, true, allowEmptyLegacy);
+            using (var check = Connect(tmp, true)) Check(check, true, allowUninitialized);
             File.Move(tmp, path, false);
         }
         finally { if (File.Exists(tmp)) File.Delete(tmp); }
