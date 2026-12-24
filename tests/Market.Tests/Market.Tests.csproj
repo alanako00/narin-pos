@@ -2,6 +2,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Market.Core/Market.Core.csproj" />
     <Compile Include="../../src/Market.Desktop/DesktopSession.cs" Link="DesktopSession.cs" />
+    <Compile Include="../../src/Market.Windows/RegisterInput.cs" Link="RegisterInput.cs" />
     <Compile Include="../../src/Market.Desktop/Thermal.cs" Link="Thermal.cs" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
     <PackageReference Include="xunit" Version="2.9.3" />

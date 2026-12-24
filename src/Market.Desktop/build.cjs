@@ -14,6 +14,6 @@ const page = read('index.html')
   .replace('</head>', () => `
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'nonce-@@NONCE@@'; script-src 'nonce-@@NONCE@@'; base-uri 'none'; form-action 'none'">
     <style nonce="@@NONCE@@">${read('style.css')}</style></head>`)
-  .replace('</body>', () => `<script nonce="@@NONCE@@">window.NarinStart=@@CONFIG@@;\n${script.replaceAll('logo.svg',logo)}</script></body>`);
+  .replace('</body>', () => `<script nonce="@@NONCE@@">window.NarinWords=${JSON.stringify(read("strings.txt"))};window.NarinStart=@@CONFIG@@;\n${script.replaceAll('logo.svg',logo)}</script></body>`);
 fs.mkdirSync(path.join(__dirname,'obj'), { recursive: true });
 fs.writeFileSync(path.join(__dirname,'obj','desktop.html'),page);

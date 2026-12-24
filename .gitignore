@@ -12,3 +12,7 @@
 backups/
 publish/
 node_modules/
+desktop.json
+windows.json
+register.lock
+webview/

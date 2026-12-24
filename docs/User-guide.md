@@ -1,4 +1,4 @@
-# Narin POS Desktop 3 · register guide
+# Narin POS Desktop 3.1 · register guide
 
 ## Set up the shop
 
@@ -10,12 +10,12 @@ Choose English, Arabic or Sorani Kurdish from the language menu. Catalog entries
 - Managers also maintain products, suppliers, orders and stock, issue refunds, enter expenses, see reports and close staff shifts.
 - The owner has all permissions and controls staff accounts, password resets, the audit view and backups.
 
-Use Team to add managers or cashiers. To change your own password, select the initial beside your name. The owner can set a new password for an active staff member after confirming the owner's password. Disable departed staff. Sessions expire after eight hours or closing the application. Sign out before changing operators. Closing the window leaves an open shift in the database. Press F11 or use the full screen button to toggle full screen.
+Use Team to add managers or cashiers. To change your own password, use Change password in the sidebar on Windows or your initial on Ubuntu. The owner can set a new password for an active staff member after confirming the owner's password. Disable departed staff. Sessions expire after eight hours or closing the application. Sign out before changing operators. Closing the window leaves an open shift in the database. Press F11 or use the full screen button to toggle full screen.
 
 ## Open and operate a shift
 
 1. Choose Shifts → Open shift. Count the starting cash and enter it in IQD. A first sale, refund or drawer expense without a shift opens one at zero. Close the prior day's shift before starting another.
-2. Press F2 to select the search field. Scan a barcode with a keyboard-mode USB scanner configured to append Enter. You can also type a barcode and press Enter, search by name, category or brand, or select a product card.
+2. Press F2 to select the search field. Scan a barcode with a keyboard-mode USB scanner configured to append Enter. You can also type a barcode and press Enter, search by name, category or brand, or select an item. On Windows double-click its row or press Add one.
 3. Use plus and minus for individual pieces. For weighted products enter kilograms, for example 0.375 for 375 grams. Selecting that product again sets the total weight of the line. Confirm the displayed weight and price.
 4. Press F4 or Take payment. Enter a fixed IQD discount if needed. For card-only sales put the full discounted total in Card. For mixed payments enter the amount paid by card and the cash actually handed over. The card amount is recorded only. Process it on the separate terminal and confirm success before completing the sale. Do not enter card numbers or security codes.
 5. Check the change and select Complete sale once. The application validates prices and quantities in the local database transaction. A stale price or changed stock may require refreshing and scanning again. Closing the window discards the cart. If an operation is interrupted, look up the receipt before starting a new sale.
@@ -23,7 +23,7 @@ Use Team to add managers or cashiers. To change your own password, select the in
 
 ### Optional direct thermal printing
 
-The payment screen also offers ESC/POS raster modes for printers with 384 or 576 printable dots. Use only with a tested, local default receipt printer that accepts raw ESC/POS raster commands. The system default queue receives those jobs without a dialog. Linux and macOS require /usr/bin/lp and a queue accepting raw data. Windows uses the spooler. The chosen mode and automatic print setting persist on this register. To switch back, select Print dialog on the next payment. If paper or printing fails, check the queue and reprint the existing receipt. Never repeat a payment to obtain another print. Cash drawer release and auto-cut are outside this pilot.
+On Windows, Default printer sends receipts to the normal system driver without prompting. The payment screen also offers ESC/POS raster modes for printers with 384 or 576 printable dots. Use only with a tested, local default receipt printer that accepts raw ESC/POS raster commands. The system default queue receives those jobs without a dialog. Linux and macOS require /usr/bin/lp and a queue accepting raw data. Windows uses the spooler. The chosen mode and automatic print setting persist on this register. To switch back, select Print dialog on the next payment. If paper or printing fails, check the queue and reprint the existing receipt. Never repeat a payment to obtain another print. Cash drawer release and auto-cut are outside this pilot.
 
 ## Returns
 
@@ -41,7 +41,7 @@ Returns put stock back on the shelf. Inspect the actual merchandise. Record a se
 
 ## Close and review
 
-In Reports select a day, month or year. Add expense records for the current date, including a reason. Check From drawer only if cash was removed from your own till. Other expenses affect the report but leave the cash count unchanged.
+In Reports select a day, month or year. On Windows enter YYYY-MM-DD, YYYY-MM or YYYY respectively and choose Find. The period above the report controls the export. Add expense records for the current date, including a reason. Check From drawer only if cash was removed from your own till. Other expenses affect the report but leave the cash count unchanged.
 
 - Revenue includes discounts and excludes refunds. Net sales deduct refunds. Gross profit subtracts cost of goods sold and reverses original cost on the return day. After expenses subtracts recorded expenses. These are management figures. No tax, payroll or full accounting ledger is included.
 - The Best sellers table ranks by net sales in IQD. Inventory value uses current quantities and current costs, even for earlier report periods.

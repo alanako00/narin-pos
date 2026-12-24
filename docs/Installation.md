@@ -1,4 +1,4 @@
-# Narin POS Desktop 3 · installation, upgrades and recovery
+# Narin POS Desktop 3.1 · installation, upgrades and recovery
 
 ## Before installing
 
@@ -6,29 +6,26 @@ Use a test computer or an isolated trial folder. Set the correct date, time and 
 
 For an existing store, make a manual backup in the old register. Keep a separate protected copy. Record the last receipt number, inventory and report totals. Sign out and close the old application. Stop any earlier browser server with Ctrl+C. Preserve its files. Never run an older register at the same time as Desktop.
 
-## Windows x64 or ARM64
+## Windows setup
 
-1. Verify the Microsoft WebView2 Runtime is present. If missing, obtain its standalone offline installer for the target processor before deployment. Narin does not download the runtime. The Narin installer is unsigned. Confirm the source of the files and follow local approval procedures.
-2. Run Narin-Setup-3.exe under the intended user account. The installer selects the native processor and creates desktop and Start menu shortcuts. Alternatively, extract the entire portable ZIP and open NarinPOS.exe in app\win-x64 or app\win-arm64.
-3. Use Narin POS Desktop to open the register. Store data defaults to %LOCALAPPDATA%\NarinPOS. To use a separate trial with the installed app, open Command Prompt and run the following commands.
+1. Copy Narin-Setup.exe to the Windows computer. Start with an isolated test PC. The installer is unsigned. Verify its origin and follow local approval procedures. No separate runtime or WebView2 installation is needed.
+2. Back up an existing store and close the old app. If Desktop 3.0 was installed, remove it through Installed Apps first so shortcuts from the two versions cannot conflict. Keep the separate data directory.
+3. Run Narin-Setup.exe under the intended Windows account. Setup selects x86, x64 or ARM64 automatically and creates desktop and Start menu shortcuts. Open Narin POS Desktop. The application uses Microsoft WPF and .NET 10. A supported Windows version and compatible hardware are required.
+4. Program files are in %LOCALAPPDATA%\Programs\NarinPOS31. The store remains in %LOCALAPPDATA%\NarinPOS. To use a separate trial store, open a new Command Prompt after closing any existing register.
 
-    cd /d "%LOCALAPPDATA%\Programs\NarinPOS3"
-    set "NARIN_DATA=%LOCALAPPDATA%\NarinTrial3"
+    cd /d "%LOCALAPPDATA%\Programs\NarinPOS31"
+    set "NARIN_DATA=%LOCALAPPDATA%\NarinTrial31"
     NarinPOS.exe
 
-4. Close the window to stop the application. Back up before updating. To uninstall, close the app and use Installed Apps. Data and backups remain outside the program directory.
+5. Close the app before updating or uninstalling. Use Installed Apps for removal. Personal store data and backups remain outside the installation directory.
 
-## Linux and macOS
+## Local Ubuntu x64 installation
 
-Extract the ZIP to a local folder. From Narin-POS open the matching app subfolder. Do not move individual runtime files.
+Use the desktop or application menu shortcut on the development PC. The GTK 3 and WebKitGTK 4.1 application runs from ~/.local/lib/narin-pos. Store data defaults to ~/.local/share/NarinPOS. For a separate trial, run the following command.
 
-- Ubuntu requires GTK 3 and WebKitGTK 4.1. Use app/linux-x64/NarinPOS or app/linux-arm64/NarinPOS. Alternatively run ./Start-Linux.sh. Run ./Install-Ubuntu.sh once for a user menu entry. Keep the folder in place. Remove the entry by deleting narin-pos-desktop.desktop in ~/.local/share/applications. A shortcut added to ~/Desktop can be removed independently.
-- macOS uses the system WebKit. Open Narin POS.app from app/osx-arm64 on Apple silicon or app/osx-x64 on Intel. The app has no Apple notarization. If policy blocks it, contact your administrator.
-- On Ubuntu, data defaults to ~/.local/share/NarinPOS. On macOS the location is ~/Library/Application Support/NarinPOS. The active file is market.db. NARIN_DATA specifies a local folder. Do not use network, removable or synchronized storage for the live store.
+    NARIN_DATA="$HOME/.local/share/NarinTrial31" "$HOME/.local/lib/narin-pos/NarinPOS"
 
-For a separate Ubuntu trial in the extracted Narin-POS directory, run the following command. Select sample products only in a trial.
-
-    NARIN_DATA="$HOME/.local/share/NarinTrial3" ./Start-Linux.sh
+On both platforms the active file is market.db. NARIN_DATA specifies a directory. Never use removable, synchronized or network storage for the active database. Select sample products only in a trial.
 
 ## First launch and migration
 
@@ -47,19 +44,19 @@ Snapshots are separate SQLite files. They contain business records, account hash
 1. Stop the register. Keep the current data folder intact, including any WAL and SHM files. Select a trusted snapshot made by Narin. Choose a **new empty directory** on a local drive.
 2. Run the restore command in the application directory. Windows Command Prompt example:
 
-    cd /d "%LOCALAPPDATA%\Programs\NarinPOS3"
+    cd /d "%LOCALAPPDATA%\Programs\NarinPOS31"
     start "" /wait NarinPOS.exe --restore "E:\Narin\manual-example.db" "%LOCALAPPDATA%\NarinRecovered"
     if errorlevel 1 exit /b 1
     set "NARIN_DATA=%LOCALAPPDATA%\NarinRecovered"
     NarinPOS.exe
 
-   Linux example from the extracted Narin-POS directory on x64:
+   On the local Ubuntu PC use the following commands.
 
-    cd app/linux-x64
+    cd "$HOME/.local/lib/narin-pos"
     ./NarinPOS --restore "/media/alan/STORE/Narin/manual-example.db" "$HOME/NarinRecovered"
     NARIN_DATA="$HOME/NarinRecovered" ./NarinPOS
 
-   Replace the example filename. For portable Windows or other processors, use the matching app subfolder. On macOS run ./NarinPOS from Narin POS.app/Contents/MacOS within the matching architecture folder. Use the indicated launch command only on restore exit code 0. The Windows GUI program has no console output.
+   Replace the example filename. Use the indicated launch command only on restore exit code 0. The Windows GUI program has no console output.
 3. The command checks SQLite integrity, foreign keys, schema, active owner, receipt totals and movement balances. It verifies the new copy and upgrades an older snapshot in that folder. It refuses a nonempty destination. Failure leaves the original live folder untouched.
 4. Sign in with the credentials from the backup. Check the latest sale, cash counts, reports and products against your closing records. Reconcile missing activity and replace credentials or recovery codes that changed after the snapshot.
 5. Stop the test instance. To resume normal launches, rename the original data folder to a safe, unused name while the application is closed, then move the entire verified folder into its default location. Never combine files from the two folders. Retain the old folder until the owner accepts recovery.
