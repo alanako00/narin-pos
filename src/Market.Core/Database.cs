@@ -55,11 +55,11 @@ public sealed partial class Shop
         file = Path.Combine(directory, "market.db");
         using var db = Connect(file);
         var version = db.Value<long>("PRAGMA user_version");
-        if (version is < 0 or > 3) throw new StoreError("Unsupported database version.");
+        if (version is < 0 or > 8) throw new StoreError("Unsupported database version.");
         if (version == 0 && db.Value<long>("SELECT COUNT(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'") > 0)
             throw new StoreError("Unrecognized database.");
         if (version > 0) Check(db, false);
-        if (version is 1 or 2) Snapshot(db, true, prefix: "before-upgrade", allowUninitialized: true);
+        if (version is 1 or 2 or 3 or 4 or 5 or 6 or 7) Snapshot(db, true, prefix: "before-upgrade", allowUninitialized: true);
         db.Run("PRAGMA journal_mode=WAL");
         if (version < 3) db.Run("PRAGMA foreign_keys=OFF");
         using var tx = db.BeginTransaction();
@@ -69,7 +69,27 @@ public sealed partial class Shop
         if (version <= 2)
         {
             ExecuteScript(db, "ExpandLimits");
-            if (version > 0) Audit(db, null, "Upgrade", $"Schema {version} to 3");
+        }
+        if (version <= 3)
+        {
+            ExecuteScript(db, "Operations");
+        }
+        if (version <= 4)
+        {
+            ExecuteScript(db, "Credit");
+        }
+        if (version <= 5)
+        {
+            ExecuteScript(db, "ReceiptSettings");
+        }
+        if (version<=6)
+        {
+            ExecuteScript(db,"Business");
+        }
+        if(version<=7)
+        {
+            ExecuteScript(db,"BusinessCustomization");
+            if (version > 0) Audit(db, null, "Upgrade", $"Schema {version} to 8");
             Check(db, true, allowUninitialized: true);
         }
         tx.Commit();
@@ -123,7 +143,7 @@ public sealed partial class Shop
         var version = db.Value<long>("PRAGMA user_version");
         if (db.Value<string>(full ? "PRAGMA integrity_check" : "PRAGMA quick_check") != "ok" ||
            db.Value<long>("SELECT COUNT(*) FROM pragma_foreign_key_check") != 0 ||
-           version is not (1 or 2 or 3))
+           version is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8))
             throw new StoreError("Database verification failed.");
         if (!full) return;
         // An earlier version could create its schema before initial store setup.
@@ -151,6 +171,13 @@ public sealed partial class Shop
         var amount = version == 1 ? "quantity*price" : "net";
         if (db.Value<long>($"SELECT count(*) FROM receipt r WHERE total<>COALESCE((SELECT SUM({amount}) FROM line WHERE receipt=r.id),0)") != 0)
             throw new StoreError("Invalid receipt balance.");
+        if(version>=5&&(db.Value<long>("""
+            SELECT count(*) FROM receipt r WHERE credit>0 AND
+              (customer IS NULL OR NOT EXISTS(SELECT 1 FROM customer_ledger l WHERE l.receipt=r.id
+               AND l.customer=r.customer AND l.amount=CASE WHEN r.original IS NULL THEN r.credit ELSE -r.credit END))
+            """)!=0||db.Value<long>("""
+            SELECT count(*) FROM (SELECT customer FROM customer_ledger GROUP BY customer HAVING SUM(amount)<0)
+            """)!=0))throw new StoreError("Invalid customer balance.");
     }
 
     public string Backup(string user, string? folder = null)

@@ -65,7 +65,7 @@ public sealed class DesktopSession(IStore store, TimeProvider? time = null)
         T Input<T>() => data.Deserialize<T>(Json) ?? throw new StoreError("Invalid input.");
 
         if (path == "state" && read)
-            return new { store = store.StoreName(), user = Current(), today = clock.GetLocalNow().ToString("yyyy-MM-dd",CultureInfo.InvariantCulture) };
+            return new { store = store.StoreName(), business=store.GetBusinessSettings(),user = Current(), today = clock.GetLocalNow().ToString("yyyy-MM-dd",CultureInfo.InvariantCulture) };
         if (path is "login" or "setup" or "recover" or "recovery-code" || route[0]=="password") LimitLogins();
         if (path == "recover") return store.Recover(Input<Reset>());
         if (path is "login" or "setup")
@@ -82,10 +82,28 @@ public sealed class DesktopSession(IStore store, TimeProvider? time = null)
             return true;
         }
         var user = RequireUser().Id;
+        if(path=="receipt-settings"&&!read){store.SetReceiptSettings(user,Input<ReceiptSettings>());return true;}
+        if(path=="business-settings"&&!read){store.SetBusinessSettings(user,Input<BusinessSettings>());return true;}
+        if(path=="customer-repayment"&&!read){var p=Input<RepaymentRequest>();store.RepayCustomer(user,p.Customer,p.Reference,p.Cash,p.Card);return true;}
+        if(path=="promotions"&&!read){store.SavePromotion(user,Input<Promotion>());return true;}
+        if(route is ["promotions",var promotion]&&!read){store.RemovePromotion(user,promotion);return true;}
         return route switch
         {
             ["products"] when read => store.Catalog(user),
             ["products"] => new { id = store.SaveProduct(user,Input<Product>()) },
+            ["products","batch"] =>new {count=store.SaveProducts(user,Input<Product[]>())},
+            ["products","prices"] =>store.PreviewPrices(user,Input<PriceBatch>()),
+            ["products","stocktake"] =>new {count=store.CompleteStocktake(user,Input<StockCount[]>())},
+            ["stocktakes"] when read=>store.Stocktakes(user),
+            ["stocktakes",var id] when read=>store.StocktakeDetails(user,id),
+            ["products","import-preview"] =>store.PreviewImport(user,Input<ImportRequest>()),
+            ["products","template"] when read && RequireUser().Manager =>CatalogExcel.Template(),
+            ["receipt-settings"] when read =>store.GetReceiptSettings(user),
+            ["customers"] when read=>store.Customers(user),
+            ["customers"]=>new {id=store.SaveCustomer(user,Input<Customer>())},
+            ["customers",var customer] when read=>store.CustomerLedger(user,customer),
+            ["promotions"] when read=>store.Promotions(user),
+            ["quote"]=>Quote(Input<QuoteRequest>()),
             ["suppliers"] when read => store.Suppliers(user),
             ["suppliers"] => new { id = store.SaveSupplier(user,Input<Supplier>()) },
             ["team"] when read => store.Team(user),
@@ -112,6 +130,7 @@ public sealed class DesktopSession(IStore store, TimeProvider? time = null)
             ["expenses"] => store.Spend(user,Input<Expense>()),
             _ => throw new StoreError("Unknown desktop action.")
         };
+        SaleQuote Quote(QuoteRequest q)=>store.Quote(user,q.Items,q.Discount,q.Percent,q.Offers);
     }
 
     public byte[] Excel(string period) => Workbook.Export(store.Overview(RequireUser().Id,period),period);

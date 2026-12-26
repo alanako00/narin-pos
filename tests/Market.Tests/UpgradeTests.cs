@@ -8,6 +8,148 @@ namespace Market.Tests;
 
 public sealed class UpgradeTests : IDisposable
 {
+    [Fact]
+    public void BusinessSettingsAndServicesPreserveInventoryAndReceiptUnits()
+    {
+        var original=P;
+        var settings=new BusinessSettings("Repair company","Repairs, design & installation",false,false,true,false,false,
+            DefaultTrackStock:false,HeldSales:false,BarcodeLabels:false,ProductImages:true);
+        shop.SetBusinessSettings(owner,settings);
+        Assert.Equal(settings,new Shop(dir).GetBusinessSettings());
+        var renamed=settings with {Type="My own custom business"};
+        shop.SetBusinessSettings(owner,renamed);
+        Assert.Equal(renamed,shop.GetBusinessSettings());
+        shop.SetBusinessSettings(owner,settings);
+        Assert.Equal("Repair company",shop.StoreName());
+        Assert.True(shop.Catalog(owner).Single(x=>x.Id==original.Id).TrackStock);
+        var serviceId=shop.SaveProduct(owner,new(null,"INSTALL","Installation","Services",500,15000,0,0,null,
+            UnitLabel:"job",TrackStock:false));
+        var service=shop.Catalog(owner).Single(x=>x.Id==serviceId);
+        var sale=shop.Pay(owner,new Payment(Guid.NewGuid(),[new(serviceId,2,service.Price),new(original.Id!,1,original.Price)],31500));
+        Assert.Equal(30000,sale.Items!.Single(x=>x.Id==serviceId).Net);
+        Assert.Equal("job",sale.Items!.Single(x=>x.Id==serviceId).UnitLabel);
+        Assert.Equal(0,shop.Catalog(owner).Single(x=>x.Id==serviceId).Stock);
+        Assert.Equal(original.Stock-1,shop.Catalog(owner).Single(x=>x.Id==original.Id).Stock);
+        Assert.Empty(shop.Movements(owner,serviceId));
+        Assert.Throws<StoreError>(()=>shop.CompleteStocktake(owner,[new(serviceId,service.Revision,1)]));
+        shop.SaveProduct(owner,service with {UnitLabel="visit"});
+        Assert.Equal("job",shop.Details(owner,sale.Id).Items!.Single(x=>x.Id==serviceId).UnitLabel);
+        shop.Pay(owner,new Payment(Guid.NewGuid(),[new(serviceId,1,service.Price)],0,sale.Id));
+        Assert.Equal(0,shop.Catalog(owner).Single(x=>x.Id==serviceId).Stock);
+        Assert.DoesNotContain(shop.Overview(owner,DateTime.Today.ToString("yyyy")).Stock,x=>x.Barcode=="INSTALL");
+        var cashier=shop.AddCashier(owner,new("Worker","initial-password"));
+        Assert.Throws<UnauthorizedAccessException>(()=>shop.SetBusinessSettings(cashier.Id,settings));
+        var restored=Shop.Restore(shop.Backup(owner),Path.Combine(dir,"business-restored"));
+        Assert.Equal(settings,restored.GetBusinessSettings());
+    }
+
+    [Fact]
+    public void BatchImportPriceAndStocktakingAreAtomicAndKeepHistory()
+    {
+        var original=P;
+        var sale=shop.Pay(owner,Pay(original,1,original.Price));
+        var current=shop.Catalog(owner).Single(x=>x.Id==original.Id);
+        var prices=shop.PreviewPrices(owner,new([current.Id!],"increasePercent",10m));
+        Assert.Equal(1650,prices.Single().Price);
+        shop.SaveProducts(owner,prices);
+        Assert.Equal(1500,shop.Details(owner,sale.Id).Total);
+        Assert.Throws<StoreError>(()=>shop.CompleteStocktake(owner,[new(current.Id!,current.Revision,100)]));
+        current=shop.Catalog(owner).Single(x=>x.Id==original.Id);
+        shop.CompleteStocktake(owner,[new(current.Id!,current.Revision,42)]);
+        Assert.Equal(42,shop.Catalog(owner).Single(x=>x.Id==original.Id).Stock);
+        Assert.Contains(shop.Movements(owner,current.Id),x=>x.Reason=="Stocktaking"&&x.Delta==42-current.Stock);
+        var stocktake=shop.Stocktakes(owner).Single();
+        Assert.Equal(42,shop.StocktakeDetails(owner,stocktake.Id).Single().Actual);
+
+        using var workbook=new MemoryStream();
+        workbook.Write(CatalogExcel.Template());
+        using(var zip=new ZipArchive(workbook,ZipArchiveMode.Update,true))
+        {
+            var entry=zip.GetEntry("xl/worksheets/sheet1.xml")!;
+            XDocument document;
+            using(var stream=entry.Open())document=XDocument.Load(stream);
+            XNamespace ns="http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+            string[] values=["000123","Import item","Grocery","100","200","15","2027-01-05"];
+            document.Root!.Element(ns+"sheetData")!.Add(new XElement(ns+"row",new XAttribute("r",2),
+                values.Select((text,i)=>new XElement(ns+"c",new XAttribute("r",$"{(char)('A'+i)}2"),new XAttribute("t","inlineStr"),
+                    new XElement(ns+"is",new XElement(ns+"t",text))))));
+            entry.Delete();
+            using var output=zip.CreateEntry("xl/worksheets/sheet1.xml").Open();document.Save(output);
+        }
+        var imported=shop.PreviewImport(owner,new(workbook.ToArray(),false)).Single();
+        Assert.Null(imported.Error);Assert.Equal("000123",imported.Product!.Barcode);
+        shop.SaveProducts(owner,[imported.Product]);
+        Assert.Equal(15,shop.Catalog(owner).Single(x=>x.Barcode=="000123").Stock);
+        Assert.Equal("Skipped",shop.PreviewImport(owner,new(workbook.ToArray(),false)).Single().Action);
+        var existing=shop.Catalog(owner).Single(x=>x.Id==original.Id);
+        Assert.Throws<StoreError>(()=>shop.SaveProducts(owner,[existing with {Price=2000},imported.Product with {Barcode="bad",Price=0}]));
+        Assert.Equal(existing.Price,shop.Catalog(owner).Single(x=>x.Id==original.Id).Price);
+        shop.SetReceiptSettings(owner,new("Market","Street","123","Thank you",[1,2,3]));
+        var copy=Shop.Restore(shop.Backup(owner),Path.Combine(dir,"custom-copy"));
+        Assert.Equal("Market",copy.GetReceiptSettings(owner).Title);
+        Assert.Equal(new byte[]{1,2,3},copy.GetReceiptSettings(owner).Logo);
+    }
+
+    [Fact]
+    public void PromotionsCreditRepaymentsAndReturnsReconcile()
+    {
+        var p=P;var customer=shop.SaveCustomer(owner,new(null,"Credit customer",""));
+        shop.SavePromotion(owner,new(p.Id!,10,DateTime.Today.AddDays(-1).ToString("yyyy-MM-dd"),DateTime.Today.AddDays(1).ToString("yyyy-MM-dd")));
+        var items=new[]{new Item(p.Id!,2,p.Price)};
+        var quote=shop.Quote(owner,items,0,10,true);
+        Assert.Equal(2430,quote.Total);
+        var request=new Payment(Guid.NewGuid(),items,430,null,0,0,Customer:customer,Credit:2000,Percent:10,ApplyOffers:true,ExpectedTotal:quote.Total);
+        var sale=shop.Pay(owner,request);
+        Assert.Equal(2000,sale.Credit);Assert.Equal(430,sale.Cash);Assert.Equal(0,sale.Change);
+        Assert.Equal(sale.Id,shop.Pay(owner,request).Id);
+        Assert.Equal(2000,shop.Customers(owner).Single().Balance);
+        var payment=Guid.NewGuid();
+        shop.RepayCustomer(owner,customer,payment,500,250);
+        shop.RepayCustomer(owner,customer,payment,500,250);
+        Assert.Equal(1250,shop.Customers(owner).Single().Balance);
+        Assert.Equal(930,shop.Shifts(owner).Single().Expected);
+        var refund=shop.Pay(owner,new Payment(Guid.NewGuid(),[new(p.Id!,1,p.Price)],0,sale.Id));
+        Assert.Equal(1000,refund.Credit);Assert.Equal(215,refund.Cash);
+        Assert.Equal(250,shop.Customers(owner).Single().Balance);
+        var rest=shop.Pay(owner,new Payment(Guid.NewGuid(),[new(p.Id!,1,p.Price)],0,sale.Id));
+        Assert.Equal(250,rest.Credit);Assert.Equal(965,rest.Cash);
+        Assert.Equal(0,shop.Customers(owner).Single().Balance);
+        var report=shop.Report(owner,DateTime.Today.ToString("yyyy")).Single();
+        Assert.Equal(0,report.Net);Assert.Equal(500,report.CashRepayments);Assert.Equal(250,report.CardRepayments);
+        Assert.Equal(-250,shop.Shifts(owner).Single().Expected);
+        var backup=shop.Backup(owner);
+        Assert.Equal(0,Shop.Restore(backup,Path.Combine(dir,"credit-copy")).Customers(owner).Single().Balance);
+    }
+
+    [Fact]
+    public void HeldSalesSupplierBalancesAndImagesSurviveBackup()
+    {
+        var p=P;
+        var held=shop.HoldSale(owner,null,"Basket",[new Item(p.Id!,2,p.Price)]);
+        Assert.Equal(p.Stock,P.Stock);
+        Assert.Equal(held,new Shop(dir).HeldSales(owner).Single().Id);
+        var supplier=shop.SaveSupplier(owner,new(null,"Vendor",""));
+        shop.OrderStock(owner,new(Guid.NewGuid(),supplier,[new(p.Id!,3,1000)]));
+        var order=shop.Orders(owner).Single();
+        shop.FinishOrder(owner,order.Id,true);
+        Assert.Equal(3000,shop.SupplierBalances(owner).Single().Balance);
+        shop.SupplierAdjustment(owner,supplier,-1000,"Payment");
+        Assert.Equal(2000,shop.SupplierBalances(owner).Single().Balance);
+        Assert.Throws<StoreError>(()=>shop.SupplierAdjustment(owner,supplier,-2001,"Payment"));
+        shop.SaveProductImage(owner,p.Id!,[1,2,3]);
+        var destination=Directory.CreateDirectory(Path.Combine(dir,"auto")).FullName;
+        var backup=shop.AutomaticBackup(destination);
+        Assert.Equal(backup,shop.AutomaticBackup(destination));
+        var restored=Shop.Restore(backup,Path.Combine(dir,"restore-operations"));
+        Assert.Equal(held,restored.HeldSales(owner).Single().Id);
+        Assert.Equal(2000,restored.SupplierBalances(owner).Single().Balance);
+        Assert.Equal(new byte[]{1,2,3},restored.ProductImage(owner,p.Id!));
+        var sale=shop.Pay(owner,new Payment(Guid.NewGuid(),[new(p.Id!,2,p.Price)],2*p.Price,Held:held));
+        Assert.Empty(shop.HeldSales(owner));
+        Assert.Equal(2*p.Price,sale.Total);
+        Assert.Equal(p.Stock+1,P.Stock);
+    }
+
     readonly string dir = Directory.CreateTempSubdirectory("narin-v2-").FullName;
     readonly Shop shop;
     readonly string owner;

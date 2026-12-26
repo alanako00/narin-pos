@@ -10,13 +10,13 @@ function values(){
 }
 function sections(){
   return {
-    'Daily':[['Day','Sales','Net sales','Discounts','Refunds','Cash','Card','Gross profit','Expenses','After expenses'],
-      report.days.map(d=>[d.day,d.sales,d.net,d.discounts,d.refunds,d.cash,d.card,d.profit,d.expenses,d.afterExpenses])],
+    'Daily':[['Day','Sales','Net sales','Discounts','Refunds','Cash','Card','Credit sales','Cash repayments','Card repayments','Gross profit','Expenses','After expenses'],
+      report.days.map(d=>[d.day,d.sales,d.net,d.discounts,d.refunds,d.cash,d.card,d.credit,d.cashRepayments,d.cardRepayments,d.profit,d.expenses,d.afterExpenses])],
     'Best sellers':[['Product','Barcode','Quantity','Net sales'],report.best.map(x=>[x.name,x.barcode,units(x.quantity,x),x.sales])],
     'Inventory value':[['Product','Barcode','In stock','Unit cost','Value'],report.stock.map(x=>[x.name,x.barcode,units(x.quantity,x),x.cost,x.value])],
     'Expenses':[['Day','Employee','Reason','From drawer','Amount'],report.expenses.map(x=>[x.day,x.employee,x.reason,t(x.drawer?'Yes':'No'),x.amount])],
-    'Shifts':[['Day','Employee','Opening','Cash sales','Cash refunds','Expenses','Expected','Counted','Difference'],
-      report.shifts.map(x=>[x.day,x.name,x.opening,x.sales,x.refunds,x.expenses,x.expected,x.counted??t('Open'),x.difference??'—'])]
+    'Shifts':[['Day','Employee','Opening','Cash sales','Cash refunds','Cash repayments','Card repayments','Expenses','Expected','Counted','Difference'],
+      report.shifts.map(x=>[x.day,x.name,x.opening,x.sales,x.refunds,x.cashRepayments,x.cardRepayments,x.expenses,x.expected,x.counted??t('Open'),x.difference??'—'])]
   };
 }
 function render(){

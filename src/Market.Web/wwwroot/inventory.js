@@ -2,17 +2,19 @@ import {$,state as s,t,esc,btn,tool,fmt,money,stamp,serial,units,qty,rawQty,line
 
 const byGroup=field=>[...new Set(s.products.map(p=>p[field]).filter(Boolean))].sort();
 const supplierSelect=(value,mandatory=false)=>select('supplier',[['',t(mandatory?'Select supplier':'None')],...s.suppliers.map(x=>[x.id,x.name])],value,mandatory?'required':'');
-const productSelect=(name,value,required=false)=>select(name,[['',t(required?'Select product':'All products')],...s.products.map(p=>[p.id,p.name+' · '+p.barcode])],value,required?'required':'');
+const productSelect=(name,value,required=false)=>select(name,[['',t(required?'Select product':'All products')],...s.products.filter(p=>!required||p.trackStock!==false).map(p=>[p.id,p.name+' · '+p.barcode])],value,required?'required':'');
 const tag=p=>expired(p)?'Expired':p.expiry&&p.expiry<=s.soon?'Expiring soon':'';
-export const warnings=()=>s.products.filter(p=>p.stock<=p.minimum||tag(p)).length;
+export const warnings=()=>s.products.filter(p=>p.trackStock!==false&&(p.stock<=p.minimum||(s.business?.expiryAlerts!==false&&tag(p)))).length;
 export function inventory(){
-  const filters=[['','All products',()=>true],['low','Low stock',p=>p.stock<=p.minimum],['out','Sold out',p=>!p.stock],['soon','Expiring soon',p=>tag(p)==='Expiring soon'],['expired','Expired',expired]];
+  const filters=[['','All products',()=>true],['low','Low stock',p=>p.trackStock!==false&&p.stock<=p.minimum],['out','Sold out',p=>p.trackStock!==false&&!p.stock]];
+  if(s.business?.expiryAlerts!==false)filters.push(['soon','Expiring soon',p=>tag(p)==='Expiring soon'],['expired','Expired',expired]);
+  if(!filters.some(x=>x[0]===s.filter))s.filter='';
   $('#filters').innerHTML=filters.map(([key,label,test])=>btn('filter:'+key,t(label)+' · '+s.products.filter(test).length,s.filter===key?'selected':'')).join('');
   const filtered=s.products.filter(p=>matches(p)&&filters.find(x=>x[0]===s.filter)[2](p));
   $('#stock').innerHTML=table(['Product','Category','Cost (IQD)','Price (IQD)','In stock','Expiry','Supplier',''],
     filtered.slice(0,s.limit).map(p=>[
       `<strong>${esc(p.name)}</strong><small>${esc(p.barcode)} ${esc(p.brand)}</small>`,esc(p.category),fmt(p.cost),fmt(p.price),
-      `<b class="${p.stock<=p.minimum?'warn':''}">${units(p.stock,p)}</b>`,esc(p.expiry||'—')+`<small class="warn">${t(tag(p))}</small>`,
+      `<b class="${p.trackStock!==false&&p.stock<=p.minimum?'warn':''}">${p.trackStock===false?t('Service'):esc(units(p.stock,p))}</b>`,esc(p.expiry||'—')+`<small class="warn">${s.business?.expiryAlerts!==false?t(tag(p)):''}</small>`,
       esc(s.suppliers.find(x=>x.id===p.supplier)?.name||'—'),
       tool('movements:'+p.id,'Receipts','Movements')+tool('product:'+p.id,'edit','Edit product')]));
   if(filtered.length>s.limit)$('#stock').insertAdjacentHTML('beforeend',btn('more','Show more products','secondary'));
@@ -23,6 +25,8 @@ function productForm(key){
     `<datalist id="${name}List">${byGroup(name).map(x=>`<option value="${esc(x)}"></option>`).join('')}</datalist>`;
   dialog(p?'Edit product':'Add product',`${field('Product name','name',p?.name,'required maxlength="80"')}
     <div class="pair">${field('Barcode','barcode',p?.barcode,'required maxlength="64"')}<label>${t('Unit')}${select('unit',[['item',t('item')],['kg',t('kg')]],p?.weighted?'kg':'item',p?'disabled':'')}</label></div>
+    <label class="tick"><input type="checkbox" name="trackStock" ${(p?p.trackStock!==false:s.business?.defaultTrackStock!==false)?'checked':''} ${p?'disabled':''}>${t('Track inventory')}</label>
+    ${field('Custom unit label','unitLabel',p?.unitLabel,'maxlength="24"')}
     <div class="pair">${group('category','Category')}${group('brand','Brand')}</div>
     <div class="pair">${num('Unit cost (IQD)','cost',p?.cost)}${num('Sale price (IQD)','price',p?.price,1)}</div>
     <div class="pair">${num('Stock on hand','stock',p?qty(p.stock,p):0,0,limits.stock)}${num('Low-stock level','minimum',p?qty(p.minimum,p):5,0,limits.stock)}</div>
@@ -34,6 +38,15 @@ function productForm(key){
     el.step=unit.value==='kg'?0.001:1;el.max=unit.value==='kg'?limits.stock/1000:limits.stock;
   }};
   unit.onchange();
+  const track=$('[name=trackStock]');
+  function updateTracking(){
+    for(const name of ['stock','minimum','expiry','supplier']){
+      const el=$('#product [name='+name+']');el.disabled=!track.checked;
+      if(!track.checked)el.value=['stock','minimum'].includes(name)?'0':'';
+    }
+    if(!p){unit.disabled=!track.checked;if(!track.checked)unit.value='item';unit.onchange();}
+  }
+  track.onchange=updateTracking;updateTracking();
 }
 function pagination(rows){
   return `<div class="buttons pager">${s.offset?btn('offset:'+(s.offset-100),'Previous','secondary'):''}${rows.length===100?btn('offset:'+(s.offset+100),'Next','secondary'):''}</div>`;
@@ -62,7 +75,7 @@ function addLine(){
 function showOrder(order){
   const rows=order.items.map(x=>{
     const p=find(x.product);
-    return [esc(p.name),units(x.quantity,p),money(x.cost),esc(x.expiry||'—')];
+    return [esc(p.name),esc(units(x.quantity,p)),money(x.cost),esc(x.expiry||'—')];
   });
   dialog(t('Purchase order')+' '+serial(order.number),`<p>${esc(order.supplier)} · ${t(order.state)}</p>`+
     table(['Product','Quantity','Unit cost','Expiry'],rows)+`<div class="actions">${order.state==='Pending'?
@@ -73,7 +86,8 @@ export async function inventoryPage(){
   if(s.page==='Movements')return movements();
   s.suppliers=await api('suppliers');
   if(s.page==='Inventory'){
-    view.innerHTML=toolbar('Products',btn('rename','Categories & brands','secondary')+btn('product','Add product','primary'))+
+    view.innerHTML=toolbar('Products',btn('rename','Categories & brands','secondary')+btn('batchPrices','Bulk price updates','secondary')+
+      (s.business?.stocktaking!==false?btn('batchStocktake','Stocktaking','secondary')+btn('batchStockHistory','Stocktake history','secondary'):'')+btn('batchImport','Import Excel','secondary')+btn('product','Add product','primary'))+
       search('Search inventory')+'<div class="chips" id="filters"></div><div id="stock"></div>';
     inventory();
   }else if(s.page==='Suppliers'){
@@ -117,8 +131,9 @@ export async function inventorySubmit(form,d){
     case 'product':{
       const old=find(d.id);
       d.weighted=old?.weighted??(d.unit==='kg');
+      d.trackStock=old?.trackStock??!!d.trackStock;
       for(const k of ['price','cost','revision'])d[k]=+d[k];
-      for(const k of ['stock','minimum'])d[k]=rawQty(d[k],d);
+      for(const k of ['stock','minimum'])d[k]=d.trackStock?rawQty(d[k],d):0;
       if(old&&old.stock!==d.stock&&!d.reason.trim())throw Error('Enter a reason for changing stock.');
       await api('products',{...d,id:d.id||null,supplier:d.supplier||null,expiry:d.expiry||null});
       if(s.cart.some(x=>x.id===d.id)){s.cart=s.cart.filter(x=>x.id!==d.id);notify('Edited item removed from current sale. Scan it again.');}

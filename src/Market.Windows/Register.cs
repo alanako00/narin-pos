@@ -13,10 +13,17 @@ internal sealed partial class Register : Window
     bool automatic;
     string page="Checkout";
     string storeName="";
+    BusinessSettings business=new();
     bool signedIn;
+    TextBlock? expiryNotice;
     Staff User=>session.RequireUser();
     string Id=>User.Id;
-    sealed record Settings(int Language,int Printer,bool Automatic);
+    string? usbFolder;
+    uint usbSerial;
+    string usbStatus="";
+    bool usbBusy;
+    string? drawerPrinter;
+    sealed record Settings(int Language,int Printer,bool Automatic,string? UsbFolder=null,uint UsbSerial=0,string? DrawerPrinter=null);
 
     public Register(IStore database,string folder)
     {
@@ -36,6 +43,8 @@ internal sealed partial class Register : Window
                 language=Math.Clamp(pref.Language,0,2);
                 printer=Math.Clamp(pref.Printer,0,3);
                 automatic=pref.Automatic;
+                usbFolder=pref.UsbFolder;usbSerial=pref.UsbSerial;
+                drawerPrinter=pref.DrawerPrinter;
             }
         }
         catch(Exception e) when(e is IOException or JsonException or UnauthorizedAccessException){}
@@ -59,14 +68,19 @@ internal sealed partial class Register : Window
             e.Handled=true;
         };
         var timer=new DispatcherTimer(TimeSpan.FromMinutes(1),DispatcherPriority.Background,
-            (_,_)=>{if(signedIn)Guard(()=>session.RequireUser());},Dispatcher);
+            (_,_)=>{if(signedIn)Guard(()=>{session.RequireUser();UpdateExpiryNotice();});},Dispatcher);
         timer.Start();
+        var usbTimer=new DispatcherTimer{Interval=TimeSpan.FromMinutes(1)};
+        usbTimer.Tick+=async (_,_)=>await RunUsbBackup();
+        usbTimer.Start();
+        Closed+=(_,_)=>{timer.Stop();usbTimer.Stop();};
+        Loaded+=async (_,_)=>await RunUsbBackup();
         LoginPage();
     }
 
     void SavePreferences()
     {
-        File.WriteAllText(config+".tmp",JsonSerializer.Serialize(new Settings(language,printer,automatic)));
+        File.WriteAllText(config+".tmp",JsonSerializer.Serialize(new Settings(language,printer,automatic,usbFolder,usbSerial,drawerPrinter)));
         File.Move(config+".tmp",config,true);
     }
     void FullScreen()
@@ -94,19 +108,21 @@ internal sealed partial class Register : Window
         signedIn=false;
         quantityEditor=null;commitQuantityEditor=null;
         foreach(var window in OwnedWindows.OfType<Window>().ToList())window.Close();
-        cart.Clear();catalog.Clear();search=null;pending=null;
+        cart.Clear();catalog.Clear();search=null;pending=null;activeHeld=null;heldLabel="";
         FlowDirection=language==0?FlowDirection.LeftToRight:FlowDirection.RightToLeft;
         storeName=store.StoreName()??"";
+        business=store.GetBusinessSettings();
         var first=storeName.Length==0;
         var name=Input();var account=Input();var pass=Password();
+        var businessDescription=Input();
         var samples=Tick("Include 12 sample products");
         var form=Stack(Text(T(first?"Set up your store":"Welcome back"),25,Ink,true));
-        if(first)form.Children.Add(Field("Store name",name));
+        if(first)Add(form,Field("Business name",name),Field("Business description (optional)",businessDescription));
         Add(form,Field("Username",account),Field("Password",pass));
         if(first)form.Children.Add(samples);
         else form.Children.Add(Btn("Recover owner account",Recover));
         var sign=Btn(first?"Create store":"Sign in",()=>{
-            if(first)session.Handle("setup",Data(new Setup(name.Text,account.Text,pass.Password,samples.IsChecked==true)));
+            if(first)session.Handle("setup",Data(new Setup(name.Text,account.Text,pass.Password,samples.IsChecked==true,businessDescription.Text)));
             else session.Handle("login",Data(new Login(account.Text,pass.Password)));
             pass.Clear();
             storeName=store.StoreName()!;
@@ -116,9 +132,9 @@ internal sealed partial class Register : Window
         sign.IsDefault=true;
         form.Children.Add(sign);
         var card=Box(form,null,30);card.MaxWidth=440;card.VerticalAlignment=VerticalAlignment.Center;
-        var logo=new Image{Source=new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/narin.png")),
+        var logo=new Image{Source=DecodePhoto(business.Logo)??new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/narin.png")),
             Width=68,Height=68,HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(5)};
-        var intro=Stack(logo,Text("Narin POS",42,Green,true),Text(first?T("Your shop, offline."):storeName,27,Ink,true),
+        var intro=Stack(logo,Text("Narin POS",42,Green,true),Text(first?T("Your business, offline."):storeName,27,Ink,true),
             Text(T("Everything stays on this computer."),16,Muted));
         intro.VerticalAlignment=VerticalAlignment.Center;
         var menu=LanguageMenu();menu.HorizontalAlignment=HorizontalAlignment.Right;
@@ -142,30 +158,64 @@ internal sealed partial class Register : Window
     {
         if(commitQuantityEditor?.Invoke()==false)return;
         var user=User;
+        business=store.GetBusinessSettings();
+        storeName=business.Name;
         FlowDirection=language==0?FlowDirection.LeftToRight:FlowDirection.RightToLeft;
         var pages=new List<string>{"Checkout","Receipts","Shifts"};
-        if(user.Manager)pages.AddRange(["Inventory","Orders","Movements","Suppliers","Reports"]);
-        if(user.Owner)pages.AddRange(["Team","Audit","Backups"]);
+        if(business.Customers)pages.Add("Customers");
+        if(user.Manager)
+        {
+            pages.Add("Inventory");
+            if(business.ExpiryAlerts)pages.Add("Expiry alerts");
+            if(business.Purchasing)pages.AddRange(["Orders","Suppliers"]);
+            pages.Add("Movements");
+            if(business.Promotions)pages.Add("Promotions");
+            pages.Add("Reports");
+        }
+        if(user.Owner)pages.AddRange(["Business settings","Team","Audit","Backups","Cash drawer","Receipt customization"]);
         if(!pages.Contains(target))throw new UnauthorizedAccessException();
         page=target;
-        var nav=Stack(Text("Narin POS",23,Green,true),Text(storeName,14,Muted,true));
+        var navLogo=new Image{Source=DecodePhoto(business.Logo)??new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/narin.png")),
+            Width=44,Height=44,HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(4)};
+        var nav=Stack(navLogo,Text(storeName,19,Green,true));
+        if(!string.IsNullOrWhiteSpace(business.Type))nav.Children.Add(Text(business.Type,12,Muted,true));
         foreach(var p in pages)
         {
             var link=Btn(p,()=>Navigate(p),p==page);
+            if(p=="Expiry alerts")
+            {
+                var soon=DateTime.Today.AddDays(7).ToString("yyyy-MM-dd",Inv);
+                var count=store.Catalog(Id).Count(x=>x.Stock>0&&x.Expiry!=null&&string.CompareOrdinal(x.Expiry,soon)<=0);
+                if(count>0){link.Content=T(p)+" ("+count+")";link.Foreground=p==page?Brushes.White:Brushes.DarkRed;}
+            }
             link.HorizontalContentAlignment=HorizontalAlignment.Left;
             nav.Children.Add(link);
         }
         var profile=Stack(Text(user.Name+"  ·  "+T(Role(user)),13,Muted,true),
             Btn("Change password",()=>ChangePassword(user)),Btn("Sign out",Logout));
         var sidebar=Box(Scroll(Stack(nav,profile)),null,10);sidebar.Width=196;
-        var heading=Area(Text(T(page),24,Ink,true),side:Row(Text(T("Local mode"),13,Green,true),
+        expiryNotice=Text("",14,Brushes.DarkRed,true);
+        var heading=Area(Stack(Text(T(page),24,Ink,true),expiryNotice),side:Row(Text(T("Local mode"),13,Green,true),
             LanguageMenu(),Btn("Full screen",FullScreen)),dock:Dock.Right);
         UIElement content=page switch{
-            "Checkout"=>Checkout(),"Receipts"=>History(),"Shifts"=>Shifts(),"Inventory"=>Inventory(),
+            "Checkout"=>Checkout(),"Receipts"=>History(),"Shifts"=>Shifts(),"Inventory"=>Inventory(),"Expiry alerts"=>ExpiryAlerts(),
             "Orders"=>Orders(),"Movements"=>Movements(),"Suppliers"=>Suppliers(),"Reports"=>Reports(),
+            "Customers"=>CustomersPage(),"Promotions"=>PromotionsPage(),"Cash drawer"=>DrawerPage(),"Receipt customization"=>ReceiptCustomization(),"Business settings"=>BusinessSettingsPage(),
             "Team"=>Team(),"Audit"=>Audit(),"Backups"=>Backups(),_=>throw new InvalidOperationException()
         };
         Content=Area(Area(content,Box(heading,null,8)),side:sidebar);
+        UpdateExpiryNotice();
+    }
+    void UpdateExpiryNotice()
+    {
+        if(expiryNotice==null||!signedIn)return;
+        if(!business.ExpiryAlerts){expiryNotice.Visibility=Visibility.Collapsed;return;}
+        var today=Today;var soon=DateTime.Today.AddDays(7).ToString("yyyy-MM-dd",Inv);
+        var products=store.Catalog(Id).Where(p=>p.Stock>0&&p.Expiry!=null).ToList();
+        int expired=products.Count(p=>string.CompareOrdinal(p.Expiry,today)<0);
+        int expiring=products.Count(p=>string.CompareOrdinal(p.Expiry,today)>=0&&string.CompareOrdinal(p.Expiry,soon)<=0);
+        expiryNotice.Text=expired==0&&expiring==0?"":T("Expired")+" "+expired+" · "+T("Expiring soon")+" "+expiring;
+        expiryNotice.Visibility=expiryNotice.Text.Length==0?Visibility.Collapsed:Visibility.Visible;
     }
     static string Role(Staff user)=>user.Owner?"Owner":user.Manager?"Manager":"Cashier";
 }

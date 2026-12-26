@@ -11,7 +11,7 @@ export const fmt=v=>Number(v).toLocaleString('en-US',{maximumFractionDigits:3});
 export const money=v=>fmt(v)+' '+t('IQD');
 export const serial=n=>'#'+String(n).padStart(5,'0');
 export const stamp=s=>new Date(s).toLocaleString(lang==='en'?'en-GB':lang,{dateStyle:'medium',timeStyle:'short'});
-export const units=(n,p)=>p.weighted?fmt(n/1000)+' '+t('kg'):fmt(n);
+export const units=(n,p)=>p.weighted?fmt(n/1000)+' '+t('kg'):fmt(n)+(p.unitLabel?' '+p.unitLabel:'');
 export const qty=(n,p)=>p.weighted?Number(n)/1000:Number(n);
 export const rawQty=(n,p)=>Math.round(Number(n)*(p.weighted?1000:1));
 export const lineValue=(q,price,p)=>p.weighted?Math.floor((q*price+500)/1000):q*price;

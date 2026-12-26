@@ -8,5 +8,10 @@
     <EmbeddedResource Include="Schema.sql" />
     <EmbeddedResource Include="Upgrade.sql" />
     <EmbeddedResource Include="ExpandLimits.sql" />
+    <EmbeddedResource Include="Operations.sql" />
+    <EmbeddedResource Include="Credit.sql" />
+    <EmbeddedResource Include="ReceiptSettings.sql" />
+    <EmbeddedResource Include="Business.sql" />
+    <EmbeddedResource Include="BusinessCustomization.sql" />
   </ItemGroup>
 </Project>

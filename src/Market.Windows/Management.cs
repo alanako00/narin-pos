@@ -6,9 +6,9 @@ internal sealed partial class Register
 {
     UIElement Shifts()
     {
-        var grid=Table("Employee","Day","Opening","Cash sales","Cash refunds","Expenses","Card","Expected","Counted","Difference","Status");
+        var grid=Table("Employee","Day","Opening","Cash sales","Cash refunds","Cash repayments","Card repayments","Expenses","Card","Expected","Counted","Difference","Status");
         var rows=store.Shifts(Id);
-        grid.ItemsSource=rows.Select(x=>Line(x,x.Name,x.Day,x.Opening,x.Sales,x.Refunds,x.Expenses,x.Card,x.Expected,x.Counted,x.Difference,
+        grid.ItemsSource=rows.Select(x=>Line(x,x.Name,x.Day,x.Opening,x.Sales,x.Refunds,x.CashRepayments,x.CardRepayments,x.Expenses,x.Card,x.Expected,x.Counted,x.Difference,
             T(x.Closed==null?"Open":"Closed"))).ToList();
         void Open()
         {
@@ -105,7 +105,7 @@ internal sealed partial class Register
         }
         return Box(Stack(Text(T("Local backups"),21,Green,true),
             Field("USB or local folder (optional)",path),Row(Btn("Choose folder",Choose),Btn("Create backup",Backup,true)),
-            status,Text(T("Restore a backup"),17,Ink,true),
+            status,UsbBackupPanel(),Text(T("Restore a backup"),17,Ink,true),
             Text(T("Stop the register. Run the restore command from the installation guide with a new, empty folder."))));
     }
 }

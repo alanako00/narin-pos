@@ -64,6 +64,7 @@ public sealed partial class Shop
         if (db.Value<long>("SELECT count(*) FROM store") > 0)
             throw new StoreError("Store already configured.");
         db.Run("INSERT INTO store VALUES(1,@p0,@p1)", Key(), Required(setup.Store));
+        SaveBusiness(db,new BusinessSettings(setup.Store,setup.BusinessType));
         var owner = CreateUser(db, new(setup.Name, setup.Password), true);
         if (setup.Samples)
             foreach (var p in Samples)
@@ -136,41 +137,59 @@ public sealed partial class Shop
         using var db = Open();
         var manager = Authorize(db, user).Manager;
         return db.Query("""
-            SELECT id,barcode,name,category,cost,price,stock,minimum,supplier,art,revision,brand,weighted,expiry
+            SELECT id,barcode,name,category,cost,price,stock,minimum,supplier,art,revision,brand,weighted,expiry,unit_label,track_stock
             FROM product ORDER BY rowid
             """, r => new Product(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3),
                 manager ? r.GetInt64(4) : null, r.GetInt64(5), r.GetInt32(6), r.GetInt32(7),
-                manager && !r.IsDBNull(8) ? r.GetString(8) : null, r.GetString(9), r.GetInt32(10), r.GetString(11), r.GetBoolean(12), r.IsDBNull(13) ? null : r.GetString(13)));
+                manager && !r.IsDBNull(8) ? r.GetString(8) : null, r.GetString(9), r.GetInt32(10), r.GetString(11), r.GetBoolean(12), r.IsDBNull(13) ? null : r.GetString(13),
+                UnitLabel:r.GetString(14),TrackStock:r.GetBoolean(15)));
     }
 
     public string SaveProduct(string user, Product p) => Write(db =>
     {
         Authorize(db, user, true);
+        return SaveProduct(db,user,p);
+    });
+
+    public int SaveProducts(string user,IReadOnlyList<Product> products)=>Write(db=>{
+        Authorize(db,user,true);
+        if(products.Count==0||products.Count>20000||products.Select(p=>p.Barcode.Trim()).Distinct(StringComparer.Ordinal).Count()!=products.Count||
+            products.Where(p=>p.Id!=null).Select(p=>p.Id).Distinct().Count()!=products.Count(p=>p.Id!=null))
+            throw new StoreError("Check product quantities and duplicates.");
+        foreach(var product in products)SaveProduct(db,user,product);
+        return products.Count;
+    });
+
+    string SaveProduct(SqliteConnection db,string user,Product p)
+    {
         if (p.Cost is null or < 0 or > StoreLimits.UnitPrice || p.Price is < 1 or > StoreLimits.UnitPrice ||
             p.Stock is < 0 or > StoreLimits.Stock || p.Minimum is < 0 or > StoreLimits.Stock)
             throw new StoreError("Check price, cost, stock and minimum values.");
-        p = p with { Expiry = Expiry(p.Expiry), Brand = string.IsNullOrWhiteSpace(p.Brand) ? "" : Required(p.Brand, 60) };
+        if(!p.TrackStock&&(p.Stock!=0||p.Minimum!=0||p.Weighted||!string.IsNullOrWhiteSpace(p.Expiry)||p.Supplier!=null))
+            throw new StoreError("Services do not use stock, expiry, supplier or kilogram units.");
+        p = p with { Expiry = Expiry(p.Expiry), Brand = string.IsNullOrWhiteSpace(p.Brand) ? "" : Required(p.Brand, 60),
+            UnitLabel=p.Weighted?"":string.IsNullOrWhiteSpace(p.UnitLabel)?"":Required(p.UnitLabel,24) };
         Audit(db, user, p.Id == null ? "New product" : "Edit product", $"{p.Barcode} · {p.Name} · {p.Price} IQD");
         if (p.Id == null) return InsertProduct(db, user, p, "box");
         var oldStock = db.Value<long>("SELECT stock FROM product WHERE id=@p0", p.Id);
         if (db.Run("""
             UPDATE product SET name=@p0,barcode=@p1,category=@p2,cost=@p3,price=@p4,stock=@p5,
-                minimum=@p6,supplier=@p7,brand=@p10,expiry=@p11,revision=revision+1 WHERE id=@p8 AND revision=@p9 AND weighted=@p12
+                minimum=@p6,supplier=@p7,brand=@p10,expiry=@p11,unit_label=@p13,revision=revision+1 WHERE id=@p8 AND revision=@p9 AND weighted=@p12 AND track_stock=@p14
             """, Required(p.Name), Required(p.Barcode, 64), Required(p.Category, 40), p.Cost, p.Price,
-            p.Stock, p.Minimum, p.Supplier, p.Id, p.Revision, p.Brand, p.Expiry, p.Weighted) != 1)
+            p.Stock, p.Minimum, p.Supplier, p.Id, p.Revision, p.Brand, p.Expiry, p.Weighted,p.UnitLabel,p.TrackStock) != 1)
             throw new StoreError("Stock or product details changed. Refresh before editing.");
         Move(db, user, p.Id, p.Stock - oldStock, string.IsNullOrWhiteSpace(p.Reason) ? "Adjustment" : Required(p.Reason, 120));
         return p.Id;
-    });
+    }
 
     string InsertProduct(SqliteConnection db, string user, Product p, string art)
     {
         var id = Key();
         db.Run("""
-            INSERT INTO product(id,barcode,name,category,cost,price,stock,minimum,supplier,art,brand,weighted,expiry)
-            VALUES(@p0,@p1,@p2,@p3,@p4,@p5,@p6,@p7,@p8,@p9,@p10,@p11,@p12)
+            INSERT INTO product(id,barcode,name,category,cost,price,stock,minimum,supplier,art,brand,weighted,expiry,unit_label,track_stock)
+            VALUES(@p0,@p1,@p2,@p3,@p4,@p5,@p6,@p7,@p8,@p9,@p10,@p11,@p12,@p13,@p14)
             """, id, Required(p.Barcode, 64), Required(p.Name), Required(p.Category, 40),
-            p.Cost, p.Price, p.Stock, p.Minimum, p.Supplier, art, p.Brand, p.Weighted, p.Expiry);
+            p.Cost, p.Price, p.Stock, p.Minimum, p.Supplier, art, p.Brand, p.Weighted, p.Expiry,p.UnitLabel,p.TrackStock);
         Move(db, user, id, p.Stock, "Opening stock");
         return id;
     }

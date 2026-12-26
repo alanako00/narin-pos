@@ -1,0 +1,39 @@
+using Microsoft.Data.Sqlite;
+
+namespace Market.Core;
+
+public sealed partial class Shop
+{
+    static void SaveBusiness(SqliteConnection db,BusinessSettings b)
+    {
+        string description=string.IsNullOrWhiteSpace(b.Type)?"":Required(b.Type,80);
+        db.Run("""
+            INSERT INTO business_settings VALUES(1,@p0,@p1,@p2,@p3,@p4,@p5,@p6,@p7,@p8,@p9)
+            ON CONFLICT(singleton) DO UPDATE SET type=excluded.type,expiry_alerts=excluded.expiry_alerts,purchasing=excluded.purchasing,
+              customers=excluded.customers,promotions=excluded.promotions,stocktaking=excluded.stocktaking,
+              default_track_stock=excluded.default_track_stock,held_sales=excluded.held_sales,barcode_labels=excluded.barcode_labels,product_images=excluded.product_images
+            """,description,b.ExpiryAlerts,b.Purchasing,b.Customers,b.Promotions,b.Stocktaking,b.DefaultTrackStock,b.HeldSales,b.BarcodeLabels,b.ProductImages);
+    }
+    public BusinessSettings GetBusinessSettings()
+    {
+        using var db=Open();
+        string name=db.Value<string>("SELECT name FROM store")??"";
+        var logo=db.Value<byte[]>("SELECT logo FROM receipt_settings WHERE singleton=1");
+        return db.Query("SELECT type,expiry_alerts,purchasing,customers,promotions,stocktaking,default_track_stock,held_sales,barcode_labels,product_images FROM business_settings WHERE singleton=1",
+            r=>new BusinessSettings(name,r.GetString(0),r.GetBoolean(1),r.GetBoolean(2),r.GetBoolean(3),r.GetBoolean(4),r.GetBoolean(5),logo,
+                r.GetBoolean(6),r.GetBoolean(7),r.GetBoolean(8),r.GetBoolean(9)))
+            .SingleOrDefault()??new BusinessSettings(name,Logo:logo);
+    }
+    public void SetBusinessSettings(string user,BusinessSettings settings)=>Write(db=>{
+        RequireOwner(db,user);
+        if(settings.Logo is {Length:<1 or >1048576})throw new StoreError("Image must be smaller than 1 MB.");
+        db.Run("UPDATE store SET name=@p0 WHERE singleton=1",Required(settings.Name));
+        SaveBusiness(db,settings);
+        db.Run("""
+            INSERT INTO receipt_settings VALUES(1,'','','','',@p0)
+            ON CONFLICT(singleton) DO UPDATE SET logo=excluded.logo
+            """,settings.Logo);
+        Audit(db,user,"Business settings",settings.Type??"");
+        return true;
+    });
+}

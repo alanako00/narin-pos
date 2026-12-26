@@ -130,6 +130,9 @@ internal sealed class DesktopHost(PhotinoWindow window, DesktopSession session, 
             case "desktop/excel":
                 var period=data.GetString()!;
                 return Save(session.Excel(period),period,"xlsx");
+            case "desktop/catalog-template":
+                if(!session.RequireUser().Manager)throw new UnauthorizedAccessException();
+                return Save(CatalogExcel.Template(),"products","xlsx");
             case "desktop/pdf":
                 if (!session.RequireUser().Manager) throw new UnauthorizedAccessException();
                 var bytes=data.GetProperty("content").GetBytesFromBase64();
@@ -142,7 +145,7 @@ internal sealed class DesktopHost(PhotinoWindow window, DesktopSession session, 
 
     bool Save(byte[] bytes,string period,string extension)
     {
-        if (period.Length>10 || period.Any(c=>!char.IsAsciiDigit(c)&&c!='-')) throw new StoreError("Invalid period.");
+        if (period!="products"&&(period.Length>10 || period.Any(c=>!char.IsAsciiDigit(c)&&c!='-'))) throw new StoreError("Invalid period.");
         var name=$"Narin-{period}.{extension}";
         var path=window.ShowSaveFile("Narin POS",Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),name),
             [(extension.ToUpperInvariant(),["*."+extension])]);

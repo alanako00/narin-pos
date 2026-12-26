@@ -7,6 +7,7 @@ internal sealed partial class Register
 {
     IEnumerable<FrameworkElement> ReceiptSections(Receipt receipt,double width)
     {
+        var settings=store.GetReceiptSettings(Id);
         double font=width<205?10:12;
         TextBlock Label(string value,bool bold=false)=>new()
         {
@@ -48,31 +49,36 @@ internal sealed partial class Register
         }
         var logo=new Image
         {
-            Source=new BitmapImage(new Uri("pack://application:,,,/NarinPOS;component/narin.png")),
+            Source=DecodePhoto(settings.Logo)??new BitmapImage(new Uri("pack://application:,,,/NarinPOS;component/narin.png")),
             Width=Math.Min(70,width/3),Height=Math.Min(70,width/3),
             Stretch=Stretch.Uniform,HorizontalAlignment=HorizontalAlignment.Center,
             Margin=new Thickness(0,4,0,4)
         };
-        var storeLabel=Label(storeName,true);
+        var storeLabel=Label(string.IsNullOrWhiteSpace(settings.Title)?storeName:settings.Title,true);
         storeLabel.FontSize=font+4;
-        var heading=Stack(logo,storeLabel,
-            Label(T(receipt.Original==null?"Sale":"Refund")+" #"+receipt.Number.ToString("D5")+
+        var heading=Stack(logo,storeLabel);
+        if(settings.Address.Length>0)heading.Children.Add(Label(settings.Address));
+        if(settings.Phone.Length>0)heading.Children.Add(Label(settings.Phone));
+        Add(heading,Label(T(receipt.Original==null?"Sale":"Refund")+" #"+receipt.Number.ToString("D5")+
                 (receipt.Original==null?"":" "+T("for")+" #"+receipt.Original),true),
             Label(Stamp(receipt.Occurred)+"  "+receipt.Employee));
         heading.Width=width;
         heading.FlowDirection=FlowDirection;
         yield return heading;
+        if(receipt.CustomerName!=null)yield return Label(T("Customer")+" · "+receipt.CustomerName);
 
         yield return TableRow([T("Product"),T("Qty"),T("Price (IQD)"),T("Total")+" ("+T("IQD")+")"],true);
         foreach(var item in receipt.Items!)
-            yield return TableRow([item.Name,Qty(item.Quantity,item.Weighted),item.Price.ToString("N0",Inv),
+            yield return TableRow([item.Name,Qty(item.Quantity,item.Weighted)+(item.UnitLabel.Length>0?" "+item.UnitLabel:""),item.Price.ToString("N0",Inv),
                 item.Net.ToString("N0",Inv)]);
 
         if(receipt.Discount>0)yield return TotalRow(T("Discount included"),receipt.Discount);
         yield return TotalRow(T("Total"),receipt.Total,true);
         yield return TotalRow(T(receipt.Original==null?"Cash received":"Cash refunded"),receipt.Cash);
         if(receipt.Card>0)yield return TotalRow(T("Card"),receipt.Card);
+        if(receipt.Credit>0)yield return TotalRow(T(receipt.Original==null?"Credit sale (IQD)":"Credit reduction"),receipt.Credit);
         if(receipt.Original==null)yield return TotalRow(T("Change"),receipt.Change,true);
+        if(settings.Footer.Length>0)yield return Label(settings.Footer);
     }
 
     void PrintReceipt(Receipt receipt)

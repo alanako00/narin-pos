@@ -60,15 +60,27 @@ internal static class Thermal
     [DllImport(Spool)] static extern bool AbortPrinter(IntPtr handle);
     [DllImport(Spool)] static extern bool ClosePrinter(IntPtr handle);
 
-    static void WindowsQueue(byte[] data)
+    internal static void OpenDrawer(string printer)
+    {
+        if(!OperatingSystem.IsWindows()||string.IsNullOrWhiteSpace(printer))throw new StoreError("Choose a compatible cash drawer printer.");
+        try{WindowsQueue([27,112,0,25,250],printer,"Narin cash drawer");}
+        catch(Exception){throw new StoreError("Cash drawer command failed. Check the selected printer.");}
+    }
+
+    static void WindowsQueue(byte[] data,string? printer=null,string jobName="Narin POS receipt")
     {
         var size=1024;
         var name=new System.Text.StringBuilder(size);
-        if (!GetDefaultPrinter(name,ref size) || !OpenPrinter(name.ToString(),out var handle,IntPtr.Zero))
+        if(printer==null)
+        {
+            if(!GetDefaultPrinter(name,ref size))throw new IOException();
+            printer=name.ToString();
+        }
+        if (!OpenPrinter(printer,out var handle,IntPtr.Zero))
             throw new IOException();
         try
         {
-            var doc=new Document{Name="Narin POS receipt",Format="RAW"};
+            var doc=new Document{Name=jobName,Format="RAW"};
             if (StartDocPrinter(handle,1,ref doc)==0) throw new IOException();
             if (!WritePrinter(handle,data,data.Length,out var written) || written!=data.Length)
             {

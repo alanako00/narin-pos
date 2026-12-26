@@ -29,9 +29,9 @@ On both platforms the active file is market.db. NARIN_DATA specifies a directory
 
 ## First launch and migration
 
-The current register upgrades schema 1 or 2 databases to schema 3. The first connection checks the database, saves a verified before-upgrade snapshot under backups, and runs the schema changes in a transaction. Owner and cashier accounts, inventory, orders and sales are retained. Version 1 sales have no retrospective drawer shifts. Verify the previous login, counts, selected receipts, returns and totals before entering new data. On a real store, an unexpected setup screen means you should stop and check the data folder.
+The current register upgrades schema 1 through 7 databases to schema 8. The first connection checks the database, saves a verified before-upgrade snapshot under backups, and runs the schema changes in a transaction. Owner and cashier accounts, inventory, orders and sales are retained. Version 1 sales have no retrospective drawer shifts. Verify the previous login, counts, selected receipts, returns and totals before entering new data. On a real store, an unexpected setup screen means you should stop and check the data folder.
 
-Earlier builds cannot read schema 3. To roll back, stop the register, preserve the entire upgraded folder and use the pre-upgrade backup with the old build in a separate directory. Sales after that backup require reconciliation.
+Earlier builds cannot read schema 8. To roll back, stop the register, preserve the entire upgraded folder and use the pre-upgrade backup with the old build in a separate directory. Sales after that backup require reconciliation.
 
 ## Backups and USB storage
 

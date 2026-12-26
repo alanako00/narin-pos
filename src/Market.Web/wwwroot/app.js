@@ -1,35 +1,35 @@
 import {desktop,request,signOut,persist,setCart} from './platform.js';
 import {$,app,modal,state as s,t,lang,esc,btn,tool,icon,field,languageMenu,toolbar,api,notify,error} from './ui.js';
-import {picture} from './art.js';
 import {checkout,grid,scan,history,registerAction,registerSubmit} from './register.js';
 import {inventoryPage,inventory,inventoryAction,inventorySubmit,warnings} from './inventory.js';
 import {reports,reportAction,saveExpense} from './reports.js';
 import {adminPage,adminAction,adminSubmit,role} from './admin.js';
 import {setLanguage} from './languages.js';
+import {batchAction,batchSubmit,receiptDesign} from './batch.js';
+import {receiptLogo} from './batch.js';
+import {businessPage,customersPage,promotionsPage,businessAction,businessSubmit} from './business.js';
 
 const initial=JSON.stringify(s);
 window.addEventListener('narin-signout',()=>{
   modal.close();$('#toast').hidden=true;setCart(false);
-  const store=s.store;
+  const store=s.store,business=s.business;
   for(const k in s)delete s[k];
-  Object.assign(s,JSON.parse(initial),{store});
+  Object.assign(s,JSON.parse(initial),{store,business});
   auth();
 });
-const brand='<div class="brand" dir="ltr"><img src="logo.svg" alt="">Narin <span>POS</span></div>';
+const brand=()=>`<div class="brand" dir="ltr"><img src="${receiptLogo(s.business?.logo)}" alt="">Narin <span>POS</span></div>`;
 function auth(){
   const first=!s.store;
   app.innerHTML=`<main class="auth">
-    <section class="welcome">${brand}<div class="welcomeBody">
-      <div class="illustration" dir="ltr"><div>${picture('milk')}${picture('bread')}${picture('juice')}</div>
-      <div class="crate"><span></span><span></span><span></span></div></div>
-      <h1>${first?t('Your shop, offline.'):esc(s.store)}</h1>
+    <section class="welcome">${brand()}<div class="welcomeBody">
+      <h1>${first?t('Your business, offline.'):esc(s.store)}</h1>
       <p>${t('Ring up sales, track stock and review your day.')}<br>${t('Everything stays on this computer.')}</p></div>
       <div class="local">${icon('shield')} ${t('Local database')} · ${t('IQD')}</div>
     </section>
     <section class="enter">${languageMenu()}<form id="auth">
       <h2>${t(first?'Set up your store':'Welcome back')}</h2>
       <p>${t(first?'Create the owner account for this computer.':'Sign in to open the register.')}</p>
-      ${first?field('Store name','store','','required maxlength="80" autofocus'):''}
+      ${first?field('Business name','store','','required maxlength="80" autofocus')+field('Business description (optional)','businessType','','maxlength="80"'):''}
       ${field('Username','name','','required maxlength="40" autocomplete="username"')}
       ${field('Password','password','',`required type="password" maxlength="128" minlength="10" placeholder="${t('At least 10 characters')}" autocomplete="${first?'new':'current'}-password"`)}
       ${first?`<label class="tick"><input name="samples" type="checkbox"><span>${t('Include 12 sample products')}<small>${t('Adds editable items to your store inventory.')}</small></span></label>`:btn('recover','Recover owner account','link')}
@@ -39,12 +39,19 @@ function auth(){
 function navigation(){
   const u=s.user;
   const pages=['Checkout','Receipts','Shifts'];
-  if(u.manager)pages.push('Inventory','Orders','Movements','Suppliers','Reports');
-  if(u.owner)pages.push('Team','Audit','Backups');
+  if(s.business?.customers!==false)pages.push('Customers');
+  if(u.manager){
+    pages.push('Inventory','Movements');
+    if(s.business?.purchasing!==false)pages.push('Orders','Suppliers');
+    if(s.business?.promotions!==false)pages.push('Promotions');
+    pages.push('Reports');
+  }
+  if(u.owner)pages.push('Business settings','Team','Audit','Backups','Receipt customization');
+  if(!pages.includes(s.page))s.page='Checkout';
   const count=warnings();
   const icons={Shifts:'cash',Movements:'arrow',Orders:'basket',Audit:'shield'};
   app.innerHTML=`<div class="layout">
-  <aside>${brand}<div class="store">${icon('store')}<strong>${esc(s.store)}</strong></div>
+  <aside>${brand()}<div class="store">${icon('store')}<strong>${esc(s.store)}</strong>${s.business?.type?`<small>${esc(s.business.type)}</small>`:''}</div>
   <nav>${pages.map(name=>btn('page:'+name,icon(icons[name]||name)+t(name)+(name==='Inventory'&&count?`<b>${count}</b>`:''),s.page===name?'active':'')).join('')}</nav>
   <footer>${btn('password',esc(u.name[0].toUpperCase()),'avatar',`title="${t('Change password')}"`)}<div><strong>${esc(u.name)}</strong><small>${t(role(u))}</small></div>${tool('logout','logout','Sign out')}</footer>
   </aside>
@@ -60,7 +67,7 @@ async function refresh(){
   Object.assign(s,data);
   if(!s.user){s.cart=[];return auth();}
   const soon=new Date(s.today+'T12:00:00Z');soon.setUTCDate(soon.getUTCDate()+7);s.soon=soon.toISOString().slice(0,10);
-  [s.products,s.shifts]=await Promise.all([api('products'),api('shifts')]);
+  [s.products,s.shifts,s.receiptSettings]=await Promise.all([api('products'),api('shifts'),api('receipt-settings')]);
   s.active=s.shifts.find(x=>!x.closed&&x.employee===s.user.id);
   navigation();
   switch(s.page){
@@ -71,13 +78,19 @@ async function refresh(){
       await history();break;
     case 'Reports':await reports();break;
     case 'Inventory':case 'Orders':case 'Movements':case 'Suppliers':await inventoryPage();break;
+    case 'Receipt customization':await receiptDesign();break;
+    case 'Business settings':businessPage();break;
+    case 'Customers':await customersPage();break;
+    case 'Promotions':await promotionsPage();break;
     default:await adminPage();
   }
 }
 function searchResults(){if(s.page==='Checkout')grid();else inventory();}
 async function action(b){
   const [cmd,key,arg]=b.dataset.do.split(':');
+  if(cmd.startsWith('batch'))return batchAction(cmd,key);
   let update=false;
+  if(cmd.startsWith('business')){if(await businessAction(cmd,key)){modal.close();await refresh();}return;}
   switch(cmd){
     case 'page':case 'movements':
       s.page=cmd==='page'?key:'Movements';s.product=cmd==='page'?'':key;
@@ -110,6 +123,8 @@ async function submit(form){
       return;
     case 'purchase':case 'product':case 'supplier':case 'rename':update=await inventorySubmit(form,d);break;
     case 'expense':update=await saveExpense(d);break;
+    case 'bulkPriceBatch':case 'stocktakeBatch':case 'catalogImport':case 'receiptDesign':update=await batchSubmit(form,d);break;
+    case 'businessSettings':case 'businessCustomer':case 'businessRepayment':case 'businessOffer':update=await businessSubmit(form,d);break;
     default:update=await adminSubmit(form,d);
   }
   if(update){modal.close();await refresh();}

@@ -17,11 +17,14 @@ internal sealed partial class Register
     TextBox? quantityEditor;
     Func<bool>? commitQuantityEditor;
     Payment? pending;
+    string? activeHeld;
+    string heldLabel="";
     void FocusSearch(){search?.Focus();search?.SelectAll();}
     static bool Matches(Product p,string term)=>string.Join(" ",p.Name,p.Brand,p.Barcode,p.Category)
         .Contains(term.Trim(),StringComparison.OrdinalIgnoreCase);
     string StockTag(Product p)
     {
+        if(!p.TrackStock)return T("Service");
         if(string.CompareOrdinal(p.Expiry??"9999",Today)<0)return T("Expired");
         if(p.Stock==0)return T("Sold out");
         if(p.Stock<=p.Minimum)return T("Low stock");
@@ -43,10 +46,10 @@ internal sealed partial class Register
         {
             var term=input.Text;
             shelf.ItemsSource=catalog.Where(p=>Matches(p,term)&&(category.SelectedIndex<=0||p.Category==categories[category.SelectedIndex-1]))
-                .Select(p=>Line(p,p.Name,Cash(p.Price),Qty(p.Stock,p.Weighted),StockTag(p))).ToList();
+                .Select(p=>Line(p,p.Name,Cash(p.Price),p.TrackStock?Qty(p.Stock,p.Weighted,p.UnitLabel):T("Service"),StockTag(p))).ToList();
         }
         Entry BasketRow(BasketLine line)=>Line(line,line.Product.Name,Units(line.Count,line.Product.Weighted),
-            Cash(line.Value),line.Product.Weighted?T("kg"):"");
+            Cash(line.Value),line.Product.Weighted?T("kg"):line.Product.UnitLabel);
         void RefreshTotal()=>total.Text=T("Total")+"    "+Cash(cart.Sum(x=>x.Value));
         void RefreshCart()
         {
@@ -62,7 +65,7 @@ internal sealed partial class Register
             if(count<=0){if(index>=0)cart.RemoveAt(index);}
             else
             {
-                if(count>p.Stock||(!p.Weighted&&count>StoreLimits.PiecesPerSaleLine))throw new StoreError("No more units available.");
+                if((p.TrackStock&&count>p.Stock)||(!p.Weighted&&count>StoreLimits.PiecesPerSaleLine))throw new StoreError("No more units available.");
                 if(p.Expiry!=null&&string.CompareOrdinal(p.Expiry,Today)<0)throw new StoreError("Cannot sell expired stock.");
                 if(index<0&&cart.Count>=StoreLimits.TransactionLines)throw new StoreError("Check product quantities and duplicates.");
                 if(cart.Sum(x=>x.Value)-(index<0?0:cart[index].Value)+RegisterInput.Value(count,p.Price,p.Weighted)>StoreLimits.SaleTotal)
@@ -190,7 +193,7 @@ internal sealed partial class Register
         };
         OnOpen(shelf,AddSelected);
         Filter();RefreshCart();
-        int warnings=catalog.Count(p=>StockTag(p)!="");
+        int warnings=catalog.Count(p=>p.TrackStock&&StockTag(p)!="");
         var hint=Text(warnings==0?T("All products"):T("Low stock")+" / "+T("Sold out")+" / "+T("Expiry")+"   ·   "+warnings,13,Muted,true);
         void OpenScanner(bool camera)
         {
@@ -204,13 +207,15 @@ internal sealed partial class Register
         }
         var camera=Btn("Scan with camera",()=>OpenScanner(true));
         var device=Btn("Device scanner",()=>OpenScanner(false));
+        var photo=ProductPreview(shelf);
         var left=Area(shelf,Stack(Text("F2   "+T("Search products or scan a barcode"),15,Muted,true),
             Area(input,side:category,dock:Dock.Right),Row(camera,device)),
-            Row(Btn("Add one",AddSelected,true),hint));
+            Stack(photo,Row(Btn("Add one",AddSelected,true),hint)));
         var right=Area(basket,Text(T("Current sale"),19,Ink,true),
             Stack(Row(Btn("+",()=>Adjust(Selected<BasketLine>(basket).Product,1)),
                 Btn("−",()=>Adjust(Selected<BasketLine>(basket).Product,-1)),
-                Btn("Clear sale",()=>{if(Confirm(T("Clear all items from this sale?"))){cart.Clear();pending=null;RefreshCart();}})),
+                Btn("Clear sale",()=>{if(Confirm(T("Clear all items from this sale?"))){cart.Clear();pending=null;activeHeld=null;heldLabel="";RefreshCart();}})),
+                new Border{Visibility=business.HeldSales?Visibility.Visible:Visibility.Collapsed,Child=Row(Btn("Hold sale",HoldCurrentSale),Btn("Resume sale",ResumeSale))},
                 Box(total,Pale),Btn("F4    "+T("Take payment"),Charge,true)));
         Dispatcher.InvokeAsync(FocusSearch,DispatcherPriority.Input);
         return Split(Box(left),Box(right),1.42);
@@ -222,6 +227,16 @@ internal sealed partial class Register
         if(cart.Count==0){FocusSearch();return;}
         var sum=cart.Sum(x=>x.Value);
         var discount=Input("0");var card=Input("0");var cash=Input(sum.ToString(Inv));
+        var percent=Input("0");var credit=Input("0");
+        var customers=store.Customers(Id);
+        var customer=Choice(customers.Select(x=>x.Name+" · "+x.Phone).Prepend(T("None")));
+        var offer=Tick("Apply special offers",business.Promotions);
+        if(!business.Promotions)offer.Visibility=Visibility.Collapsed;
+        var savings=Text("",14,Green,true);
+        var saleItems=cart.Select(x=>x.Item).ToArray();
+        SaleQuote? displayed=null;
+        SaleQuote Calculate()=>store.Quote(Id,saleItems,RegisterInput.OptionalMoney(discount.Text),
+            string.IsNullOrWhiteSpace(percent.Text)?0:Quantity(percent,false),offer.IsChecked==true);
         var due=Text("",21,Green,true);var change=Text("",17,Ink,true);
         var mode=Choice([T("Print dialog"),T("Default printer"),"ESC/POS · 384 dots","ESC/POS · 576 dots"],printer);
         var auto=Tick("Print after payment",automatic);
@@ -229,40 +244,54 @@ internal sealed partial class Register
         {
             try
             {
-                long cardAmount=RegisterInput.OptionalMoney(card.Text);
-                long net=sum-RegisterInput.OptionalMoney(discount.Text),remaining=net-cardAmount;
+                var quote=Calculate();
+                displayed=quote;
+                long cardAmount=RegisterInput.OptionalMoney(card.Text),creditAmount=RegisterInput.OptionalMoney(credit.Text);
+                long net=quote.Total,remaining=net-cardAmount-creditAmount;
                 due.Text=T("Total due")+"   "+Cash(net);
+                savings.Text=T("Discount included")+"  "+Cash(quote.OfferDiscount+quote.Discount);
                 if(exact)cash.Text=Math.Max(0,remaining).ToString(Inv);
                 long cashAmount=Money(cash),over=cashAmount-remaining;
-                change.Text=remaining<0||net<=0||cashAmount>StoreLimits.Tender-cardAmount?T("Check cash and card amounts."):
+                change.Text=remaining<0||net<=0||cashAmount>StoreLimits.Tender-cardAmount-creditAmount||
+                    (creditAmount>0&&(customer.SelectedIndex<=0||over!=0))?T("Check cash and card amounts."):
                     over<0?T("Insufficient cash"):T("Change")+"   "+Cash(over);
             }
             catch(StoreError){change.Text=T("Check cash and card amounts.");}
         }
         discount.TextChanged+=(_,_)=>Update(true);
         card.TextChanged+=(_,_)=>Update(true);
+        percent.TextChanged+=(_,_)=>Update(true);
+        credit.TextChanged+=(_,_)=>Update(true);
+        customer.SelectionChanged+=(_,_)=>Update(true);
+        offer.Checked+=(_,_)=>Update(true);offer.Unchecked+=(_,_)=>Update(true);
         discount.LostKeyboardFocus+=(_,_)=>{if(string.IsNullOrWhiteSpace(discount.Text))discount.Text="0";};
         card.LostKeyboardFocus+=(_,_)=>{if(string.IsNullOrWhiteSpace(card.Text))card.Text="0";};
         cash.TextChanged+=(_,_)=>Update(false);
         Update(false);
         Receipt? receipt=null;
-        var body=Stack(Box(due,Pale),Split(Field("Discount (IQD)",discount),Field("Card (IQD)",card)),
+        var customerFields=Stack(Field("Customer",customer),Field("Credit sale (IQD)",credit));
+        if(!business.Customers)customerFields.Visibility=Visibility.Collapsed;
+        var body=Stack(Box(Stack(due,savings),Pale),offer,Split(Field("Discount (IQD)",discount),Field("Discount (%)",percent)),
+            customerFields,Field("Card (IQD)",card),
             Field("Cash received (IQD)",cash),change,Field("Printer",mode),auto);
         var operatorId=Id;
         if(!store.Shifts(operatorId).Any(x=>x.Employee==operatorId&&x.Closed==null))
             body.Children.Add(Text(T("This payment opens a shift with zero starting cash."),13,Muted));
         if(!Form("Payment",body,()=>{
-            var items=cart.Select(x=>x.Item).ToArray();
+            var items=saleItems;
             var request=new Payment(Guid.NewGuid(),items,Money(cash),null,
-                RegisterInput.OptionalMoney(discount.Text),RegisterInput.OptionalMoney(card.Text));
-            if(pending==null||!pending.Items.SequenceEqual(items)||pending.Cash!=request.Cash||
-                pending.Card!=request.Card||pending.Discount!=request.Discount) pending=request;
+                RegisterInput.OptionalMoney(discount.Text),RegisterInput.OptionalMoney(card.Text),activeHeld,
+                customer.SelectedIndex>0?customers[customer.SelectedIndex-1].Id:null,RegisterInput.OptionalMoney(credit.Text),
+                string.IsNullOrWhiteSpace(percent.Text)?0:Quantity(percent,false),offer.IsChecked==true,displayed?.Total);
+            if(pending==null||!pending.Items.SequenceEqual(items)||pending with {Id=request.Id,Items=request.Items}!=request) pending=request;
             receipt=store.Pay(Id,pending);
             pending=null;
             cart.Clear();
+            activeHeld=null;heldLabel="";
         },"Complete sale",focus:cash))return;
         automatic=auto.IsChecked==true;printer=mode.SelectedIndex;
         Guard(SavePreferences);
+        OpenDrawerAfterPayment(receipt!.Total-receipt.Card-receipt.Credit);
         Guard(()=>Navigate("Checkout"));
         ShowReceipt(receipt!,automatic);
     }
@@ -314,7 +343,14 @@ internal sealed partial class Register
             }
             if(items.Count==0)throw new StoreError("Select at least one item.");
             var card=MoneyMath.Prorate(r.Card,r.Refunded+net,r.Total)-r.CardRefunded;
-            if(!Confirm(T("Confirm refund")+"\n"+T("Cash")+"   "+Cash(net-card)+"\n"+T("Card")+"   "+Cash(card)))
+            long credit=0;
+            if(r.Credit>0&&r.Customer!=null)
+            {
+                var previous=r.Refunded-r.CardRefunded;var noncard=r.Total-r.Card;
+                credit=Math.Min(store.Customers(Id).Single(x=>x.Id==r.Customer).Balance,
+                    MoneyMath.Prorate(r.Credit,previous+net-card,noncard)-MoneyMath.Prorate(r.Credit,previous,noncard));
+            }
+            if(!Confirm(T("Confirm refund")+"\n"+T("Cash")+"   "+Cash(net-card-credit)+"\n"+T("Card")+"   "+Cash(card)+"\n"+T("Credit reduction")+"   "+Cash(credit)))
                 throw new StoreError("Cancelled");
             refund=store.Pay(Id,new Payment(reference,items.ToArray(),0,r.Id));
         },"Confirm refund"))return;

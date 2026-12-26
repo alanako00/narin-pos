@@ -19,6 +19,12 @@ public interface IInventory
 {
     List<Product> Catalog(string user);
     string SaveProduct(string user, Product product);
+    int SaveProducts(string user,IReadOnlyList<Product> products);
+    List<ImportRow> PreviewImport(string user,ImportRequest request);
+    List<Product> PreviewPrices(string user,PriceBatch request);
+    int CompleteStocktake(string user,IReadOnlyList<StockCount> counts);
+    List<StocktakeSummary> Stocktakes(string user);
+    List<StocktakeLine> StocktakeDetails(string user,string id);
     List<Supplier> Suppliers(string user);
     string SaveSupplier(string user, Supplier supplier);
     int RenameGroup(string user, Rename input);
@@ -30,6 +36,27 @@ public interface IInventory
 
 public interface IStore : IInventory, IRegister
 {
+    BusinessSettings GetBusinessSettings();
+    void SetBusinessSettings(string user,BusinessSettings settings);
+    ReceiptSettings GetReceiptSettings(string user);
+    void SetReceiptSettings(string user,ReceiptSettings settings);
+    List<Customer> Customers(string user);
+    string SaveCustomer(string user,Customer customer);
+    List<CustomerEntry> CustomerLedger(string user,string customer);
+    void RepayCustomer(string user,string customer,Guid reference,long cash,long card);
+    List<Promotion> Promotions(string user);
+    void SavePromotion(string user,Promotion promotion);
+    void RemovePromotion(string user,string product);
+    SaleQuote Quote(string user,Item[] items,long discount,int percent,bool offers);
+    List<HeldSale> HeldSales(string user);
+    string HoldSale(string user,string? id,string label,Item[] items);
+    void DiscardHeldSale(string user,string id);
+    List<SupplierBalance> SupplierBalances(string user);
+    List<SupplierEntry> SupplierLedger(string user,string supplier);
+    void SupplierAdjustment(string user,string supplier,long amount,string reason);
+    byte[]? ProductImage(string user,string product);
+    void SaveProductImage(string user,string product,byte[]? image);
+    string AutomaticBackup(string folder);
     string? StoreName();
     Staff Me(string user);
     Staff SignIn(Login login);

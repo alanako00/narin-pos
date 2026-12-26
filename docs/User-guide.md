@@ -23,15 +23,41 @@ Use Team to add managers or cashiers. To change your own password, use Change pa
 
 ### Optional direct thermal printing
 
-On Windows, Default printer sends receipts to the normal system driver without prompting. The payment screen also offers ESC/POS raster modes for printers with 384 or 576 printable dots. Use only with a tested, local default receipt printer that accepts raw ESC/POS raster commands. The system default queue receives those jobs without a dialog. Linux and macOS require /usr/bin/lp and a queue accepting raw data. Windows uses the spooler. The chosen mode and automatic print setting persist on this register. To switch back, select Print dialog on the next payment. If paper or printing fails, check the queue and reprint the existing receipt. Never repeat a payment to obtain another print. Cash drawer release and auto-cut are outside this pilot.
+On Windows, Default printer sends receipts to the normal system driver without prompting. The payment screen also offers ESC/POS raster modes for printers with 384 or 576 printable dots. Use only with a tested, local default receipt printer that accepts raw ESC/POS raster commands. The system default queue receives those jobs without a dialog. Linux and macOS require /usr/bin/lp and a queue accepting raw data. Windows uses the spooler. The chosen mode and automatic print setting persist on this register. To switch back, select Print dialog on the next payment. If paper or printing fails, check the queue and reprint the existing receipt. Never repeat a payment to obtain another print. Cash drawer opening can be enabled separately on Windows. Auto-cut is outside this pilot.
 
 ## Returns
+
+Windows Promotions lets managers set a percentage offer for one product and a date range. The payment form applies active offers by default and accepts a basket percentage and fixed IQD discount. The receipt records the combined discount.
+
+Customers lets managers create accounts. At payment, choose the customer and enter the unpaid credit amount; the remaining total is paid by cash or card. Customer statement shows outstanding debt and transactions. Record repayment accepts cash or card and reduces the balance. Repayments are separate from sales revenue and update the shift's cash/card repayment totals. Returns reduce outstanding credit first up to the allocated credit amount; any repaid credit portion is refunded in cash.
+
+Owners can configure Cash drawer with the compatible ESC/POS receipt printer connected to the drawer. Use Test cash drawer to check the hardware. The register sends a drawer pulse after successful cash sales or cash customer repayments. The option starts disabled.
+
+On Windows, Hold sale saves the basket with a reference. Resume sale retrieves a saved basket using current prices, subject to available stock. Held baskets do not reserve inventory and are removed when the sale completes. Use Discard held sale to remove abandoned baskets.
+
+Inventory includes Print barcode labels (choose the matching label printer paper size and number of copies), and Product image (choose or remove a photo). Selected product photos appear in inventory and checkout. The Expiry alerts page and header show expired and next-seven-day products with remaining stock.
+
+Suppliers displays outstanding balances. Receiving a new purchase order adds its value to the supplier ledger. Record supplier payment decreases the balance, and Add supplier balance records previous unpaid invoices. Historical orders are not automatically assumed unpaid. Supplier payments are recorded separately from drawer expenses.
+
+In Backups, an owner can choose a folder on a removable USB drive for hourly verified backups while the register is open. The register checks the configured drive identity and waits if it is disconnected.
 
 As owner or manager, open the original sale and choose Return items. Check how much remains eligible and enter the quantities or kilograms. Confirm the displayed cash and card portions. Card reversals must be performed separately. Cash is charged to the operator issuing the refund. Original discounted prices and costs are retained, including rounding across partial returns. Combine very small quantities if they do not reach one IQD.
 
 Returns put stock back on the shelf. Inspect the actual merchandise. Record a separate negative adjustment for a damaged or unsellable return before resuming sales. Do not mix lots with different expiry dates.
 
 ## Stock, suppliers and purchase orders
+
+Business settings lets the owner enter an optional custom description, rename the business, upload a logo and enable the relevant modules independently. No particular industry selection is required. The owner can choose whether new products track stock by default and turn held sales, barcode labels, product images, purchasing, customer accounts, promotions, stocktaking and expiry alerts on or off. Settings change the register navigation while preserving historical records.
+
+Products can have custom whole-unit labels such as pair, box, hour or job. At creation, choose whether to track inventory. Untracked services sell and refund without stock movements, expiry or purchase orders. Existing product stock-tracking type remains fixed to preserve historical inventory. Weighted products continue to use kilograms.
+
+Inventory offers Excel import, bulk price updates and stocktaking in both register interfaces. Import Excel provides an .xlsx template with barcode, product, category, cost, price and stock columns, plus optional expiry, brand, unit, minimum and supplier. Keep barcode cells as text. Preview and review all validation errors before importing. Existing barcodes are skipped unless the update option is enabled; imported stock is an absolute count.
+
+Bulk price updates supports selected products, all products, category, brand and supplier. Choose a percentage or fixed IQD increase/decrease, or a target gross margin based on cost. Review the new prices and confirm. Existing receipts retain original prices.
+
+Stocktaking records only products physically counted. Scan a barcode or select the product, enter the actual quantity, review differences and their cost value, and complete the count. Stocktake history retains the employee, date, old stock, new count and cost differences. Stale product revisions reject the entire batch.
+
+Owners can open Receipt customization to set the shop title, logo, address, telephone and footer. These preferences are saved inside the database and used by both Windows and web/desktop receipts.
 
 - Add supplier names and phone numbers under Suppliers. Add products under Inventory. Use a unique barcode for every product or expiry batch. Leading zeros are retained. Choose item or kg when creating the product. This unit stays fixed to protect previous receipts. Prices and costs are whole IQD per item or per kg, up to 500,000,000 IQD. Maximum stock is 10,000,000 pieces or 10,000 kg per product.
 

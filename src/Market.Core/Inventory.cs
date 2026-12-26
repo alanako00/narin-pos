@@ -52,8 +52,8 @@ public sealed partial class Shop
         var no = db.Value<long>("SELECT number FROM purchase WHERE id=@p0", id);
         foreach (var line in order.Items)
         {
-            if (db.Value<long>("SELECT count(*) FROM product WHERE id=@p0", line.Product) != 1)
-                throw new StoreError("Product not found.");
+            if (db.Value<long>("SELECT count(*) FROM product WHERE id=@p0 AND track_stock=1", line.Product) != 1)
+                throw new StoreError("Choose a stock-tracked product.");
             db.Run("INSERT INTO purchase_item VALUES(@p0,@p1,@p2,@p3,@p4)", id, line.Product, line.Quantity, line.Cost, Expiry(line.Expiry));
         }
         Audit(db, user, "Purchase order", "#" + no);
@@ -83,10 +83,11 @@ public sealed partial class Shop
         if (db.Run("UPDATE purchase SET state=@p0,completed=@p1,completed_by=@p2 WHERE id=@p3 AND state='Pending'",
                 state, Now.ToString("O"), user, id) != 1) throw new StoreError("This order is no longer pending.");
         var no = db.Value<long>("SELECT number FROM purchase WHERE id=@p0", id);
+        long purchaseCost=0;
         if (receive) foreach (var item in OrderItems(db, id))
         {
-            var p = db.Query("SELECT stock,cost,expiry FROM product WHERE id=@p0",
-                r => (Stock: r.GetInt64(0), Cost: r.GetInt64(1), Expiry: r.IsDBNull(2) ? null : r.GetString(2)), item.Product).Single();
+            var p = db.Query("SELECT stock,cost,expiry,weighted FROM product WHERE id=@p0",
+                r => (Stock: r.GetInt64(0), Cost: r.GetInt64(1), Expiry: r.IsDBNull(2) ? null : r.GetString(2), Weighted:r.GetBoolean(3)), item.Product).Single();
             if (p.Stock + item.Quantity > StoreLimits.Stock) throw new StoreError("Stock limit exceeded.");
             if (p.Stock > 0 && p.Expiry != item.Expiry)
                 throw new StoreError("Use a separate product for a different expiry date.");
@@ -98,7 +99,9 @@ public sealed partial class Shop
                 supplier=(SELECT supplier FROM purchase WHERE id=@p3) WHERE id=@p4
                 """, item.Quantity, cost, item.Expiry, id, item.Product);
             Move(db, user, item.Product, item.Quantity, "PO #" + no);
+            purchaseCost=checked(purchaseCost+Round(item.Quantity*item.Cost,p.Weighted?1000:1));
         }
+        if(receive)AddSupplierEntry(db,user,db.Value<string>("SELECT supplier FROM purchase WHERE id=@p0",id)!,purchaseCost,"PO #"+no,id);
         Audit(db, user, "Purchase " + state, "#" + no);
         return true;
     });

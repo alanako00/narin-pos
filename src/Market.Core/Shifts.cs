@@ -5,15 +5,17 @@ public sealed partial class Shop
 {
     const string ShiftQuery = """
         SELECT s.id,s.employee,e.name,s.day,s.opened,s.opening,s.closed,s.counted,
-        COALESCE((SELECT SUM(total-card) FROM receipt WHERE shift_id=s.id AND original IS NULL),0),
-        COALESCE((SELECT SUM(total-card) FROM receipt WHERE shift_id=s.id AND original IS NOT NULL),0),
+        COALESCE((SELECT SUM(total-card-credit) FROM receipt WHERE shift_id=s.id AND original IS NULL),0),
+        COALESCE((SELECT SUM(total-card-credit) FROM receipt WHERE shift_id=s.id AND original IS NOT NULL),0),
         COALESCE((SELECT SUM(amount) FROM expense WHERE shift_id=s.id),0),
-        COALESCE((SELECT SUM(CASE WHEN original IS NULL THEN card ELSE -card END) FROM receipt WHERE shift_id=s.id),0)
+        COALESCE((SELECT SUM(CASE WHEN original IS NULL THEN card ELSE -card END) FROM receipt WHERE shift_id=s.id),0),
+        COALESCE((SELECT SUM(cash) FROM customer_ledger WHERE shift_id=s.id),0),
+        COALESCE((SELECT SUM(card) FROM customer_ledger WHERE shift_id=s.id),0)
         FROM shift s JOIN employee e ON e.id=s.employee
         """;
     static Shift ReadShift(SqliteDataReader r) => new(r.GetString(0), r.GetString(1), r.GetString(2),
         r.GetString(3), r.GetString(4), r.GetInt64(5), r.IsDBNull(6) ? null : r.GetString(6),
-        r.IsDBNull(7) ? null : r.GetInt64(7), r.GetInt64(8), r.GetInt64(9), r.GetInt64(10), r.GetInt64(11));
+        r.IsDBNull(7) ? null : r.GetInt64(7), r.GetInt64(8), r.GetInt64(9), r.GetInt64(10), r.GetInt64(11),r.GetInt64(12),r.GetInt64(13));
 
     public List<Shift> Shifts(string user)
     {

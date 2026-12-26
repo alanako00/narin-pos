@@ -151,6 +151,93 @@ Remove|حذف|سڕینەوە
 Quantity|الكمية|بڕ
 Type quantity and press Enter|اكتب الكمية واضغط Enter|بڕ بنووسە و Enter دابگرە
 Qty|كمية|بڕ
+Business settings|إعدادات النشاط التجاري|ڕێکخستنەکانی بازرگانی
+Business name|اسم النشاط التجاري|ناوی بازرگانی
+Business type|نوع النشاط التجاري|جۆری بازرگانی
+Business description (optional)|وصف النشاط التجاري (اختياري)|وەسفی بازرگانی (ئیختیاری)
+Track inventory by default for new products|تتبع المخزون افتراضياً للمنتجات الجديدة|شوێنکەوتنی کۆگا بۆ کاڵای نوێ بە بنەڕەت
+Hold and resume sales|تعليق واستئناف المبيعات|هەڵگرتن و درێژەدان بە فرۆشتن
+Barcode label printing|طباعة ملصقات الباركود|چاپکردنی لیبڵی بارکۆد
+Product images|صور المنتجات|وێنەی کاڵاکان
+Product defaults|إعدادات المنتج الافتراضية|ڕێکخستنە بنەڕەتییەکانی کاڵا
+Your business, offline.|نشاطك التجاري دون إنترنت.|بازرگانییەکەت بەبێ ئینتەرنێت.
+General retail|تجارة التجزئة العامة|فرۆشتنی تاک بە گشتی
+Supermarket / grocery|سوبرماركت / بقالة|سوپەرمارکێت / بقالی
+Clothing / footwear|ملابس / أحذية|جل و بەرگ / پێڵاو
+Electronics / mobile|إلكترونيات / هواتف|ئەلیکترۆنیات / مۆبایل
+Cosmetics|مستحضرات التجميل|کەرەستەی جوانکاری
+Hardware / building supplies|أدوات / مواد البناء|کەرەستەی بیناسازی
+Wholesale|تجارة الجملة|فرۆشتنی بەکۆمەڵ
+Services|خدمات|خزمەتگوزارییەکان
+Service|خدمة|خزمەتگوزاری
+Other|أخرى|هی تر
+Enabled features|الميزات المفعلة|تایبەتمەندییە چالاکەکان
+Purchasing|المشتريات|کڕین
+Track inventory|تتبع المخزون|شوێنکەوتنی کۆگا
+Custom unit label|اسم وحدة مخصص|ناوی یەکەی تایبەت
+Customer accounts and credit|حسابات الزبائن والائتمان|حیسابی کڕیاران و قەرز
+Receipt customization|تخصيص الإيصال|دەستکاریکردنی پسوڵە
+Receipt title (optional)|عنوان الإيصال (اختياري)|ناونیشانی پسوڵە (ئیختیاری)
+Receipt footer|تذييل الإيصال|کۆتایی پسوڵە
+Choose logo|اختيار شعار|هەڵبژاردنی لۆگۆ
+Default logo|الشعار الافتراضي|لۆگۆی بنەڕەتی
+Bulk price updates|تحديث الأسعار بالجملة|نوێکردنەوەی بەکۆمەڵی نرخ
+Stocktaking|جرد المخزون|ژماردنی کۆگا
+Stocktake history|سجل الجرد|مێژووی ژماردن
+Stocktake details|تفاصيل الجرد|وردەکاری ژماردن
+Recorded stock|المخزون المسجل|کۆگای تۆمارکراو
+Actual count|العدد الفعلي|ژمارەی ڕاستەقینە
+Counted products|المنتجات المعدودة|کاڵای ژمێردراو
+Cost difference|فرق التكلفة|جیاوازی تێچوو
+Set count|تعيين العدد|دانانی ژمارە
+Complete stocktaking|إكمال الجرد|تەواوکردنی ژماردن
+Import Excel|استيراد Excel|هاوردەکردنی Excel
+Download template|تنزيل القالب|داگرتنی قاڵب
+Preview changes|معاينة التغييرات|پێشبینینی گۆڕانکارییەکان
+Apply price changes|تطبيق تغييرات الأسعار|جێبەجێکردنی گۆڕانی نرخ
+Selected products|المنتجات المحددة|کاڵا هەڵبژێردراوەکان
+Old price|السعر القديم|نرخی کۆن
+New price|السعر الجديد|نرخی نوێ
+Customers|الزبائن|کڕیاران
+Customer|الزبون|کڕیار
+New customer|زبون جديد|کڕیاری نوێ
+Edit customer|تعديل الزبون|دەستکاریکردنی کڕیار
+Customer statement|كشف حساب الزبون|حیسابی کڕیار
+Record repayment|تسجيل سداد|تۆمارکردنی گەڕاندنەوەی قەرز
+Credit sale (IQD)|بيع آجل (د.ع)|فرۆشتنی بە قەرز (د.ع)
+Credit sales|المبيعات الآجلة|فرۆشتنی بە قەرز
+Credit reduction|تخفيض الدين|کەمکردنەوەی قەرز
+Cash repayments|السداد النقدي|گەڕاندنەوەی قەرز بە کاش
+Card repayments|السداد بالبطاقة|گەڕاندنەوەی قەرز بە کارت
+Promotions|العروض|داشکاندنەکان
+New offer|عرض جديد|داشکاندنی نوێ
+Edit offer|تعديل العرض|دەستکاریکردنی داشکاندن
+Remove offer|إزالة العرض|لابردنی داشکاندن
+Special offer|عرض خاص|داشکاندنی تایبەت
+Apply special offers|تطبيق العروض الخاصة|جێبەجێکردنی داشکاندن
+Discount (%)|الخصم (%)|داشکاندن (%)
+Start date|تاريخ البداية|بەرواری دەستپێک
+End date|تاريخ النهاية|بەرواری کۆتایی
+Cash drawer|درج النقد|سندووقی پارە
+Test cash drawer|اختبار درج النقد|تاقیکردنەوەی سندووقی پارە
+Hold sale|تعليق البيع|هەڵگرتنی فرۆشتن
+Resume sale|استئناف البيع|درێژەدان بە فرۆشتن
+Sale reference|مرجع البيع|ناسێنەری فرۆشتن
+Discard held sale|حذف البيع المعلق|سڕینەوەی فرۆشتنی هەڵگیراو
+Supplier payments|دفعات الموردين|پارەدانی دابینکەر
+Outstanding|المبلغ المستحق|بڕی قەرز
+Record supplier payment|تسجيل دفعة المورد|تۆمارکردنی پارەدانی دابینکەر
+Add supplier balance|إضافة رصيد مورد|زیادکردنی قەرزی دابینکەر
+Print barcode labels|طباعة ملصقات الباركود|چاپکردنی لیبڵی بارکۆد
+Copies|النسخ|کۆپی
+Label width (mm)|عرض الملصق (مم)|پانی لیبڵ (ملم)
+Label height (mm)|ارتفاع الملصق (مم)|بەرزی لیبڵ (ملم)
+Product image|صورة المنتج|وێنەی کاڵا
+Choose image|اختيار صورة|هەڵبژاردنی وێنە
+Remove image|إزالة الصورة|لابردنی وێنە
+Expiry alerts|تنبيهات انتهاء الصلاحية|ئاگادارکردنەوەی بەسەرچوون
+Automatic USB backup|نسخ احتياطي تلقائي USB|پاشەکەوتی ئۆتۆماتیکی USB
+Choose USB backup folder|اختر مجلد النسخ على USB|بوخچەی پاشەکەوتی USB هەڵبژێرە
 Sale total exceeds the limit.|يتجاوز إجمالي البيع الحد المسموح.|کۆی فرۆشتن لە سنووری ڕێگەپێدراو زیاترە.
 Maximum 100,000 units per line.|الحد الأقصى 100,000 وحدة لكل سطر.|زۆرترین بڕ ١٠٠٬٠٠٠ دانە بۆ هەر ڕیزێکە.
 Check product quantities and duplicates.|تحقق من كميات المنتجات والتكرار.|بڕ و دووبارەبوونەوەی کاڵاکان بپشکنە.

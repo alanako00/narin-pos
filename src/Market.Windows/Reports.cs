@@ -15,17 +15,18 @@ internal sealed partial class Register
                 Line(data,T("Revenue"),d.Sum(x=>x.Revenue)),Line(data,T("Refunds"),d.Sum(x=>x.Refunds)),
                 Line(data,T("Net sales"),d.Sum(x=>x.Net)),Line(data,T("Gross profit"),d.Sum(x=>x.Profit)),
                 Line(data,T("Expenses"),d.Sum(x=>x.Expenses)),Line(data,T("After expenses"),d.Sum(x=>x.AfterExpenses)),
-                Line(data,T("Card"),d.Sum(x=>x.Card)),Line(data,T("Inventory value"),data.Valuation)]),
-            new("Daily",["Day","Sales","Net sales","Discounts","Cash","Card","Gross profit","Expenses","After expenses"],
-                d.Select(x=>Line(x,x.Day,x.Sales,x.Net,x.Discounts,x.Cash,x.Card,x.Profit,x.Expenses,x.AfterExpenses)).ToList()),
+                Line(data,T("Card"),d.Sum(x=>x.Card)),Line(data,T("Credit sales"),d.Sum(x=>x.Credit)),
+                Line(data,T("Cash repayments"),d.Sum(x=>x.CashRepayments)),Line(data,T("Card repayments"),d.Sum(x=>x.CardRepayments)),Line(data,T("Inventory value"),data.Valuation)]),
+            new("Daily",["Day","Sales","Net sales","Discounts","Cash","Card","Credit sales","Cash repayments","Card repayments","Gross profit","Expenses","After expenses"],
+                d.Select(x=>Line(x,x.Day,x.Sales,x.Net,x.Discounts,x.Cash,x.Card,x.Credit,x.CashRepayments,x.CardRepayments,x.Profit,x.Expenses,x.AfterExpenses)).ToList()),
             new("Best sellers",["Product","Barcode","Quantity","Net sales"],
-                data.Best.Select(x=>Line(x,x.Name,x.Barcode,Qty(x.Quantity,x.Weighted),x.Sales)).ToList()),
+                data.Best.Select(x=>Line(x,x.Name,x.Barcode,Qty(x.Quantity,x.Weighted,x.UnitLabel),x.Sales)).ToList()),
             new("Inventory value",["Product","Barcode","Quantity","Unit cost","Value"],
-                data.Stock.Select(x=>Line(x,x.Name,x.Barcode,Qty(x.Quantity,x.Weighted),x.Cost,x.Value)).ToList()),
+                data.Stock.Select(x=>Line(x,x.Name,x.Barcode,Qty(x.Quantity,x.Weighted,x.UnitLabel),x.Cost,x.Value)).ToList()),
             new("Expenses",["Day","Employee","Reason","Amount","From drawer"],
                 data.Expenses.Select(x=>Line(x,x.Day,x.Employee,x.Reason,x.Amount,T(x.Drawer?"Yes":"No"))).ToList()),
-            new("Shifts",["Day","Employee","Opening","Cash sales","Cash refunds","Expenses","Card","Expected","Counted","Difference"],
-                data.Shifts.Select(x=>Line(x,x.Day,x.Name,x.Opening,x.Sales,x.Refunds,x.Expenses,x.Card,x.Expected,x.Counted,x.Difference)).ToList())];
+            new("Shifts",["Day","Employee","Opening","Cash sales","Cash refunds","Cash repayments","Card repayments","Expenses","Card","Expected","Counted","Difference"],
+                data.Shifts.Select(x=>Line(x,x.Day,x.Name,x.Opening,x.Sales,x.Refunds,x.CashRepayments,x.CardRepayments,x.Expenses,x.Card,x.Expected,x.Counted,x.Difference)).ToList())];
     }
 
     string period=Today[..7];

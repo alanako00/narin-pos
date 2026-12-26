@@ -54,7 +54,7 @@ app.Use(async (ctx, next) =>
 {
     var req = ctx.Request;
     var res = ctx.Response;
-    res.Headers["Content-Security-Policy"] = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+    res.Headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
     res.Headers["X-Content-Type-Options"] = "nosniff";
     res.Headers.CacheControl = "no-store";
     if (req.Host.Value != host || (req.Method != "GET" && (req.Headers["X-Narin"] != "1" ||
@@ -74,6 +74,11 @@ app.Use(async (ctx, next) =>
                 else sessions.TryRemove(session, out _);
             }
             catch (UnauthorizedAccessException) { sessions.TryRemove(session, out _); }
+        }
+        if(ctx.Items.ContainsKey("user")&&req.Method=="POST"&&req.Path.Value is "/api/products/import-preview" or "/api/products/batch" or "/api/products/stocktake" or "/api/products/prices" or "/api/receipt-settings" or "/api/business-settings")
+        {
+            var size=ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+            if(size!=null&&!size.IsReadOnly)size.MaxRequestBodySize=30_000_000;
         }
         await next();
     }
@@ -140,7 +145,7 @@ app.MapGet("/api/state", (HttpContext ctx) =>
         try { current = shop.Me(id); }
         catch (UnauthorizedAccessException) { SignOut(ctx); }
     }
-    return new { store = shop.StoreName(), user = current, today = DateTime.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) };
+    return new { store = shop.StoreName(),business=shop.GetBusinessSettings(), user = current, today = DateTime.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) };
 });
 app.MapPost("/api/setup", (HttpContext ctx, Setup input) => SignIn(ctx, shop.Initialize(input))).RequireRateLimiting("login");
 app.MapPost("/api/login", (HttpContext ctx, Login input) => SignIn(ctx, shop.SignIn(input))).RequireRateLimiting("login");
@@ -152,6 +157,29 @@ app.MapPost("/api/logout", (HttpContext ctx) =>
 });
 app.MapGet("/api/products", (HttpContext ctx) => shop.Catalog(User(ctx)));
 app.MapPost("/api/products", (HttpContext ctx, Product p) => new { id = shop.SaveProduct(User(ctx), p) });
+app.MapPost("/api/products/batch",(HttpContext ctx,Product[] products)=>new {count=shop.SaveProducts(User(ctx),products)});
+app.MapPost("/api/products/prices",(HttpContext ctx,PriceBatch input)=>shop.PreviewPrices(User(ctx),input));
+app.MapPost("/api/products/stocktake",(HttpContext ctx,StockCount[] counts)=>new {count=shop.CompleteStocktake(User(ctx),counts)});
+app.MapGet("/api/stocktakes",(HttpContext ctx)=>shop.Stocktakes(User(ctx)));
+app.MapGet("/api/stocktakes/{id}",(HttpContext ctx,string id)=>shop.StocktakeDetails(User(ctx),id));
+app.MapPost("/api/products/import-preview",(HttpContext ctx,ImportRequest input)=>shop.PreviewImport(User(ctx),input));
+app.MapGet("/api/products/template",(HttpContext ctx)=>{
+    if(!shop.Me(User(ctx)).Manager)throw new UnauthorizedAccessException();
+    return Results.File(CatalogExcel.Template(),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","Narin-products.xlsx");
+});
+app.MapGet("/api/receipt-settings",(HttpContext ctx)=>shop.GetReceiptSettings(User(ctx)));
+app.MapPost("/api/receipt-settings",(HttpContext ctx,ReceiptSettings input)=>{shop.SetReceiptSettings(User(ctx),input);return Results.Ok(true);});
+app.MapPost("/api/business-settings",(HttpContext ctx,BusinessSettings input)=>{shop.SetBusinessSettings(User(ctx),input);return Results.Ok(true);});
+app.MapGet("/api/customers",(HttpContext ctx)=>shop.Customers(User(ctx)));
+app.MapPost("/api/customers",(HttpContext ctx,Customer input)=>new {id=shop.SaveCustomer(User(ctx),input)});
+app.MapGet("/api/customers/{id}",(HttpContext ctx,string id)=>shop.CustomerLedger(User(ctx),id));
+app.MapPost("/api/customer-repayment",(HttpContext ctx,RepaymentRequest input)=>{
+    shop.RepayCustomer(User(ctx),input.Customer,input.Reference,input.Cash,input.Card);return Results.Ok(true);
+});
+app.MapGet("/api/promotions",(HttpContext ctx)=>shop.Promotions(User(ctx)));
+app.MapPost("/api/promotions",(HttpContext ctx,Promotion input)=>{shop.SavePromotion(User(ctx),input);return Results.Ok(true);});
+app.MapPost("/api/promotions/{product}",(HttpContext ctx,string product)=>{shop.RemovePromotion(User(ctx),product);return Results.Ok(true);});
+app.MapPost("/api/quote",(HttpContext ctx,QuoteRequest input)=>shop.Quote(User(ctx),input.Items,input.Discount,input.Percent,input.Offers));
 app.MapGet("/api/suppliers", (HttpContext ctx) => shop.Suppliers(User(ctx)));
 app.MapPost("/api/suppliers", (HttpContext ctx, Supplier s) => new { id = shop.SaveSupplier(User(ctx), s) });
 app.MapGet("/api/team", (HttpContext ctx) => shop.Team(User(ctx)));

@@ -20,7 +20,7 @@ internal sealed partial class Register : Window
     string Cash(long n)=>n.ToString("N0",Inv)+" "+T("IQD");
     static string Stamp(string iso)=>DateTimeOffset.Parse(iso,Inv).ToLocalTime().ToString("yyyy-MM-dd HH:mm",Inv);
     static string Units(long n,bool weight)=>weight?(n/1000m).ToString("0.###",Inv):n.ToString(Inv);
-    string Qty(long n,bool weight)=>Units(n,weight)+(weight?" "+T("kg"):"");
+    string Qty(long n,bool weight,string? label=null)=>Units(n,weight)+(weight?" "+T("kg"):string.IsNullOrWhiteSpace(label)?"":" "+label);
     static string Today=>DateTime.Today.ToString("yyyy-MM-dd",Inv);
     static long Money(TextBox field)=>RegisterInput.Money(field.Text);
     static int Quantity(TextBox field,bool weight)=>RegisterInput.Quantity(field.Text,weight);

@@ -4,8 +4,8 @@ internal sealed partial class Register
 {
     UIElement Suppliers()
     {
-        var grid=Table("Supplier","Phone");
-        grid.ItemsSource=store.Suppliers(Id).Select(x=>Line(x,x.Name,x.Phone)).ToList();
+        var grid=Table("Supplier","Phone","Outstanding");
+        grid.ItemsSource=store.SupplierBalances(Id).Select(x=>Line(x.Supplier,x.Supplier.Name,x.Supplier.Phone,Cash(x.Balance))).ToList();
         void Edit(Supplier? existing)
         {
             var name=Input(existing?.Name??"");var phone=Input(existing?.Phone??"");
@@ -14,7 +14,8 @@ internal sealed partial class Register
         }
         void Update()=>Edit(Selected<Supplier>(grid));
         OnOpen(grid,Update);
-        return Box(Area(grid,Row(Btn("Add supplier",()=>Edit(null),true),Btn("Edit supplier",Update))));
+        return Box(Area(grid,Row(Btn("Add supplier",()=>Edit(null),true),Btn("Edit supplier",Update),
+            Btn("Supplier payments",()=>SupplierPayments(Selected<Supplier>(grid))))));
     }
     UIElement Inventory()
     {
@@ -22,13 +23,14 @@ internal sealed partial class Register
         var query=Input("",205);
         var filter=Choice(new[]{"All products","Low stock","Sold out","Expired","Expiring soon"}.Select(T),0,155);
         var grid=Table("Product","Barcode","Category","Brand","Price (IQD)","Cost (IQD)","In stock","Status","Expiry");
+        grid.SelectionMode=DataGridSelectionMode.Extended;
         var today=Today;var soon=DateTime.Today.AddDays(7).ToString("yyyy-MM-dd",Inv);
         bool Include(Product p)=>filter.SelectedIndex switch{
-            1=>p.Stock>0&&p.Stock<=p.Minimum,2=>p.Stock==0,
+            1=>p.TrackStock&&p.Stock>0&&p.Stock<=p.Minimum,2=>p.TrackStock&&p.Stock==0,
             3=>p.Expiry!=null&&string.CompareOrdinal(p.Expiry,today)<0,
             4=>p.Expiry!=null&&string.CompareOrdinal(p.Expiry,today)>=0&&string.CompareOrdinal(p.Expiry,soon)<=0,_=>true};
         void Filter()=>grid.ItemsSource=products.Where(p=>Matches(p,query.Text)&&Include(p))
-            .Select(p=>Line(p,p.Name,p.Barcode,p.Category,p.Brand,p.Price,p.Cost,Qty(p.Stock,p.Weighted),StockTag(p),p.Expiry)).ToList();
+            .Select(p=>Line(p,p.Name,p.Barcode,p.Category,p.Brand,p.Price,p.Cost,p.TrackStock?Qty(p.Stock,p.Weighted,p.UnitLabel):T("Service"),StockTag(p),p.Expiry)).ToList();
         query.TextChanged+=(_,_)=>Filter();
         filter.SelectionChanged+=(_,_)=>Filter();
         Filter();
@@ -50,10 +52,19 @@ internal sealed partial class Register
             },"Rename all matching products"))Navigate(page);
         }
         OnOpen(grid,Edit);
-        var alerts=products.Count(p=>p.Stock<=p.Minimum||p.Expiry!=null&&string.CompareOrdinal(p.Expiry,soon)<=0);
+        var alerts=products.Count(p=>p.TrackStock&&(p.Stock<=p.Minimum||p.Expiry!=null&&string.CompareOrdinal(p.Expiry,soon)<=0));
+        var stocktakeButtons=Row(Btn("Stocktaking",Stocktaking),Btn("Stocktake history",StocktakeHistory));
+        var labels=Btn("Print barcode labels",()=>PrintLabels(Selected<Product>(grid)));
+        var images=Btn("Product image",()=>EditProductImage(Selected<Product>(grid)));
+        labels.Visibility=business.BarcodeLabels?Visibility.Visible:Visibility.Collapsed;
+        images.Visibility=business.ProductImages?Visibility.Visible:Visibility.Collapsed;
+        if(!business.Stocktaking)stocktakeButtons.Visibility=Visibility.Collapsed;
         return Box(Area(grid,Stack(Row(Text(T("Search inventory")),query,filter,Text(T("Status")+"  ·  "+alerts,15,Green,true)),
             Row(Btn("Add product",()=>ProductForm(null),true),Btn("Edit product",Edit),Btn("Categories & brands",Rename),
-            Btn("Stock history",()=>{var p=Selected<Product>(grid);Form("Stock history",Movements(p.Id),width:920);})))));
+            Btn("Stock history",()=>{var p=Selected<Product>(grid);Form("Stock history",Movements(p.Id),width:920);}),
+            labels,images,
+            Btn("Bulk price updates",()=>BulkPrices(grid.SelectedItems.Cast<Entry>().Select(x=>(Product)x.Model).ToList())),
+            Btn("Import Excel",ImportExcel)),stocktakeButtons),ProductPreview(grid)));
     }
 
     void ProductForm(Product? p)
@@ -67,11 +78,24 @@ internal sealed partial class Register
         var price=Input(p?.Price.ToString()??"");var cost=Input(p?.Cost?.ToString()??"");
         var unit=Choice([T("item"),T("kg")],p?.Weighted==true?1:0);
         unit.IsEnabled=p==null;
+        var unitLabel=Input(p?.UnitLabel??"");
+        var track=Tick("Track inventory",p?.TrackStock??business.DefaultTrackStock);track.IsEnabled=p==null;
         var stock=Input(Units(p?.Stock??0,p?.Weighted==true));var min=Input(Units(p?.Minimum??0,p?.Weighted==true));
         var expiry=Input(p?.Expiry??"");var reason=Input();
+        void Track()
+        {
+            bool tracked=track.IsChecked==true;
+            if(!tracked){unit.SelectedIndex=0;stock.Text="0";min.Text="0";expiry.Clear();supplier.SelectedIndex=0;}
+            stock.IsEnabled=min.IsEnabled=expiry.IsEnabled=supplier.IsEnabled=tracked;
+            unit.IsEnabled=tracked&&p==null;
+            unitLabel.IsEnabled=unit.SelectedIndex==0;
+        }
+        track.Checked+=(_,_)=>Track();track.Unchecked+=(_,_)=>Track();
+        unit.SelectionChanged+=(_,_)=>unitLabel.IsEnabled=unit.SelectedIndex==0;
+        Track();
         var scan=Btn("Scan with camera",()=>{var value=ScanCamera();if(value!=null)barcode.Text=value;barcode.Focus();});
         var form=Stack(Split(Field("Product name",name),Field("Barcode",Area(barcode,side:scan,dock:Dock.Right))),
-            Split(Field("Category",category),Field("Brand",brand)),Split(Field("Supplier",supplier),Field("Unit",unit)),
+            Split(Field("Category",category),Field("Brand",brand)),track,Split(Field("Supplier",supplier),Field("Unit",unit)),Field("Custom unit label",unitLabel),
             Split(Field("Unit cost (IQD)",cost),Field("Sale price (IQD)",price)),
             Split(Field("Stock on hand",stock),Field("Low-stock level",min)),
             Field(T("Expiry")+"  ·  YYYY-MM-DD",expiry));
@@ -82,7 +106,7 @@ internal sealed partial class Register
             if(p!=null&&p.Stock!=count&&string.IsNullOrWhiteSpace(reason.Text))throw new StoreError("Enter a reason for changing stock.");
             store.SaveProduct(Id,new(p?.Id,barcode.Text,name.Text,category.Text,Money(cost),Money(price),count,
                 Quantity(min,weighted),supplier.SelectedIndex>0?vendors[supplier.SelectedIndex-1].Id:null,
-                p?.Art??"box",p?.Revision??0,brand.Text,weighted,expiry.Text.Trim(),reason.Text));
+                p?.Art??"box",p?.Revision??0,brand.Text,weighted,expiry.Text.Trim(),reason.Text,unitLabel.Text,track.IsChecked==true));
         },"Save product",660,name))Navigate(page);
     }
 
@@ -135,7 +159,7 @@ internal sealed partial class Register
 
     void NewOrder()
     {
-        var suppliers=store.Suppliers(Id);var products=store.Catalog(Id);
+        var suppliers=store.Suppliers(Id);var products=store.Catalog(Id).Where(p=>p.TrackStock).ToList();
         if(products.Count==0||suppliers.Count==0)throw new StoreError("Add products and a supplier first.");
         var vendor=Choice(suppliers.Select(x=>x.Name));
         var product=Choice(products.Select(x=>x.Name+"  ·  "+x.Barcode));

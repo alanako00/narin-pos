@@ -56,8 +56,8 @@ export async function adminPage(){
       view.innerHTML=toolbar('Cash reconciliation',x?btn('closeShift:'+x.id,'Close shift','primary'):btn('openShift','Open shift','primary'))+
         (x?`<div class="stats">${[['Opening',x.opening],['Cash sales',x.sales],['Cash refunds',x.refunds],['Expected',x.expected]].map(([a,v])=>`<div class="panel">${t(a)}<h2>${money(v)}</h2></div>`).join('')}</div>`:
         `<p>${t('Open a shift before taking cash, or the first sale starts one at zero.')}</p>`)+
-        table(['Opened','Employee','Opening','Cash sales','Cash refunds','Expenses','Card','Expected','Counted','Difference','Closed'],s.shifts.map(r=>[
-          stamp(r.opened),esc(r.name),fmt(r.opening),fmt(r.sales),fmt(r.refunds),fmt(r.expenses),fmt(r.card),fmt(r.expected),
+        table(['Opened','Employee','Opening','Cash sales','Cash refunds','Cash repayments','Card repayments','Expenses','Card','Expected','Counted','Difference','Closed'],s.shifts.map(r=>[
+          stamp(r.opened),esc(r.name),fmt(r.opening),fmt(r.sales),fmt(r.refunds),fmt(r.cashRepayments),fmt(r.cardRepayments),fmt(r.expenses),fmt(r.card),fmt(r.expected),
           r.closed?fmt(r.counted):'—',r.closed?fmt(r.difference):'—',r.closed?stamp(r.closed):btn('closeShift:'+r.id,'Close shift','secondary')]));
       break;
     }
