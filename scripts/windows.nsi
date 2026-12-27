@@ -42,17 +42,17 @@ Section "Register"
   SetShellVarContext current
   SetOutPath "$INSTDIR"
   ${If} ${IsNativeARM64}
-    File /r "${BUNDLE}/app/win-arm64/*"
+    File /r "${BUNDLE}\app\win-arm64\*"
   ${ElseIf} ${IsNativeIA32}
-    File /r "${BUNDLE}/app/win-x86/*"
+    File /r "${BUNDLE}\app\win-x86\*"
   ${Else}
-    File /r "${BUNDLE}/app/win-x64/*"
+    File /r "${BUNDLE}\app\win-x64\*"
   ${EndIf}
-  File "${BUNDLE}/README.txt"
-  File "${BUNDLE}/User-guide.txt"
-  File "${BUNDLE}/Installation.txt"
+  File "${BUNDLE}\README.txt"
+  File "${BUNDLE}\User-guide.txt"
+  File "${BUNDLE}\Installation.txt"
   SetOutPath "$INSTDIR\notices"
-  File /r "${BUNDLE}/notices/*"
+  File /r "${BUNDLE}\notices\*"
   SetOutPath "$INSTDIR"
   CreateDirectory "$SMPROGRAMS\Narin POS Desktop"
   CreateShortcut "$SMPROGRAMS\Narin POS Desktop\Narin POS Desktop.lnk" "$INSTDIR\NarinPOS.exe" ""
