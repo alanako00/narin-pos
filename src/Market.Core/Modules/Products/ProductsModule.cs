@@ -1,25 +1,14 @@
-using Microsoft.Data.Sqlite;
 using System.Globalization;
 
 namespace Market.Core.Modules.Products;
 
-internal sealed class ProductsModule(StoreDatabase store, IStockPosting stock, IEmployees employees, ISettings settings, ISuppliers supplierDirectory, IFeaturePolicy features) : IProducts, IProductSetup
+internal sealed class ProductsModule(IStoreTransactions store, IStockPosting stock, IEmployees employees, ISettings settings, ISuppliers supplierDirectory, IFeaturePolicy features) : IProducts, IProductSetup
 {
     public List<Product> Catalog(string user)
     {
         using var db = store.Open();
         var manager = Authorize(db, user).Manager;
-        return db.Query("""
-            SELECT id,barcode,name,category,cost,price,stock,minimum,supplier,art,revision,brand,weighted,expiry,unit_label,track_stock,serialized,
-                v.family,v.choice,COALESCE(w.months,0)
-            FROM product p LEFT JOIN business_settings b ON b.singleton=1
-            LEFT JOIN variant v ON v.product=p.id AND b.product_variants=1
-            LEFT JOIN warranty_rule w ON w.product=p.id AND b.warranty_tracking=1 ORDER BY p.rowid
-            """, r => new Product(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3),
-                manager ? r.GetInt64(4) : null, r.GetInt64(5), r.GetInt32(6), r.GetInt32(7),
-                manager && !r.IsDBNull(8) ? r.GetString(8) : null, r.GetString(9), r.GetInt32(10), r.GetString(11), r.GetBoolean(12), r.IsDBNull(13) ? null : r.GetString(13),
-                UnitLabel:r.GetString(14),TrackStock:r.GetBoolean(15),Serialized:r.GetBoolean(16),
-                Family:r.IsDBNull(17)?null:r.GetString(17),Choice:r.IsDBNull(18)?null:r.GetString(18),WarrantyMonths:r.GetInt32(19)));
+        return ProductsData.Catalog(db, manager);
     }
 
     public string SaveProduct(string user, Product p) => store.Write(db =>
@@ -37,7 +26,7 @@ internal sealed class ProductsModule(StoreDatabase store, IStockPosting stock, I
         return products.Count;
     });
 
-    string SaveProduct(SqliteConnection db,string user,Product p)
+    string SaveProduct(StoreSession db,string user,Product p)
     {
         if (p.Cost is null or < 0 or > StoreLimits.UnitPrice || p.Price is < 1 or > StoreLimits.UnitPrice ||
             p.Stock is < 0 or > StoreLimits.Stock || p.Minimum is < 0 or > StoreLimits.Stock)
@@ -49,27 +38,19 @@ internal sealed class ProductsModule(StoreDatabase store, IStockPosting stock, I
         store.Audit(db, user, p.Id == null ? "New product" : "Edit product", $"{p.Barcode} · {p.Name} · {p.Price} IQD");
         if (p.Id == null && p.Serialized) throw new StoreError("Save the product first, then assign serial numbers in Inventory.");
         if (p.Id == null) return InsertProduct(db, user, p, "box");
-        var oldStock = db.Value<long>("SELECT stock FROM product WHERE id=@p0", p.Id);
-        if (oldStock != p.Stock && db.Value<long>("SELECT serialized FROM product WHERE id=@p0",p.Id)==1)
+        var oldStock = ProductsData.Stock(db, p);
+        if (oldStock != p.Stock && ProductsData.Serialized(db, p)==1)
             throw new StoreError("Use Serial numbers to change tracked stock.");
-        if (db.Run("""
-            UPDATE product SET name=@p0,barcode=@p1,category=@p2,cost=@p3,price=@p4,stock=@p5,
-                minimum=@p6,supplier=@p7,brand=@p10,expiry=@p11,unit_label=@p13,revision=revision+1 WHERE id=@p8 AND revision=@p9 AND weighted=@p12 AND track_stock=@p14
-            """, Required(p.Name), Required(p.Barcode, 64), Required(p.Category, 40), p.Cost, p.Price,
-            p.Stock, p.Minimum, p.Supplier, p.Id, p.Revision, p.Brand, p.Expiry, p.Weighted,p.UnitLabel,p.TrackStock) != 1)
+        if (ProductsData.UpdateProduct(db, p) != 1)
             throw new StoreError("Stock or product details changed. Refresh before editing.");
         stock.Move(db, user, p.Id, p.Stock - oldStock, string.IsNullOrWhiteSpace(p.Reason) ? "Adjustment" : Required(p.Reason, 120));
         return p.Id;
     }
 
-    public string InsertProduct(SqliteConnection db, string user, Product p, string art)
+    public string InsertProduct(StoreSession db, string user, Product p, string art)
     {
         var id = Key();
-        db.Run("""
-            INSERT INTO product(id,barcode,name,category,cost,price,stock,minimum,supplier,art,brand,weighted,expiry,unit_label,track_stock)
-            VALUES(@p0,@p1,@p2,@p3,@p4,@p5,@p6,@p7,@p8,@p9,@p10,@p11,@p12,@p13,@p14)
-            """, id, Required(p.Barcode, 64), Required(p.Name), Required(p.Category, 40),
-            p.Cost, p.Price, p.Stock, p.Minimum, p.Supplier, art, p.Brand, p.Weighted, p.Expiry,p.UnitLabel,p.TrackStock);
+        ProductsData.InsertProduct(db, id, p, art);
         stock.Move(db, user, id, p.Stock, "Opening stock");
         return id;
     }
@@ -79,8 +60,7 @@ internal sealed class ProductsModule(StoreDatabase store, IStockPosting stock, I
         Authorize(db, user, true);
         var field = input.Field switch { "brand" => "brand", "category" => "category", _ => throw new StoreError("Unknown field.") };
         var size = field == "brand" ? 60 : 40;
-        var count = db.Run($"UPDATE product SET {field}=@p0,revision=revision+1 WHERE {field}=@p1",
-            Required(input.After, size), Required(input.Before, size));
+        var count = ProductsData.RenameGroup(db, field, input, size);
         store.Audit(db, user, "Rename " + field, $"{input.Before} → {input.After} ({count})");
         return count;
     });
@@ -174,17 +154,17 @@ internal sealed class ProductsModule(StoreDatabase store, IStockPosting stock, I
     {
         using var db=store.Open();
         Authorize(db,user);
-        return db.Value<byte[]>("SELECT image FROM product_image WHERE product=@p0",product);
+        return ProductsData.Image(db, product);
     }
     public void SaveProductImage(string user,string product,byte[]? image)=>store.Write(db=>{
         Authorize(db,user,true);
-        if(db.Value<long>("SELECT count(*) FROM product WHERE id=@p0",product)!=1)
+        if(ProductsData.ProductCount(db, product)!=1)
             throw new StoreError("Product not found.");
-        if(image==null)db.Run("DELETE FROM product_image WHERE product=@p0",product);
+        if(image==null)ProductsData.RemoveImage(db, product);
         else
         {
             if(image.Length is <1 or >1048576)throw new StoreError("Image must be smaller than 1 MB.");
-            db.Run("INSERT INTO product_image VALUES(@p0,@p1) ON CONFLICT(product) DO UPDATE SET image=excluded.image",product,image);
+            ProductsData.StoreImage(db, product, image);
         }
         return true;
     });
@@ -194,8 +174,7 @@ internal sealed class ProductsModule(StoreDatabase store, IStockPosting stock, I
         features.Require(db,user,Feature.Variants);
         var family=Required(input.Family,60);
         var choice=Required(input.Choice,60);
-        if(db.Value<long>("SELECT EXISTS(SELECT 1 FROM variant WHERE family=@p0 AND choice=@p1 AND product IS NOT @p2)",
-            family,choice,input.Product)!=0)throw new StoreError("This option already exists in the group.");
+        if(ProductsData.VariantExists(db, family, choice, input)!=0)throw new StoreError("This option already exists in the group.");
         var id=input.Product;
         if(id==null)
         {
@@ -203,28 +182,22 @@ internal sealed class ProductsModule(StoreDatabase store, IStockPosting stock, I
             id=SaveProduct(db,user,new Product(null,Required(input.Barcode,64),name,Required(input.Category,40),
                 input.Cost,input.Price,input.Stock,0,null));
         }
-        else if(db.Value<long>("SELECT count(*) FROM product WHERE id=@p0 AND track_stock=1",id)!=1)
+        else if(ProductsData.TrackedCount(db, id)!=1)
             throw new StoreError("Choose a stock-tracked product.");
         // Only rename labels generated by the variant form. Keep custom catalog names.
-        var oldName=db.Value<string>("""
-            SELECT v.family || ' · ' || v.choice FROM variant v JOIN product p ON p.id=v.product
-            WHERE v.product=@p0 AND p.name=v.family || ' · ' || v.choice
-            """,id);
+        var oldName=ProductsData.OldVariantName(db, id);
         if(oldName!=null)
-            db.Run("UPDATE product SET name=@p0 WHERE id=@p1",Required(family+" · "+choice),id);
-        db.Run("""
-            INSERT INTO variant(product,family,choice) VALUES(@p0,@p1,@p2)
-            ON CONFLICT(product) DO UPDATE SET family=excluded.family,choice=excluded.choice
-            """,id,family,choice);
-        db.Run("UPDATE product SET revision=revision+1 WHERE id=@p0",id);
+            ProductsData.RenameProduct(db, family, choice, id);
+        ProductsData.SaveVariant(db, id, family, choice);
+        ProductsData.TouchRevision(db, id);
         store.Audit(db,user,"Product variants",$"{id} · {family} · {choice}");
         return id;
     });
 
     public void UnlinkVariant(string user,string product)=>store.Write(db=>{
         features.Require(db,user,Feature.Variants);
-        if(db.Run("DELETE FROM variant WHERE product=@p0",product)!=1)throw new StoreError("Product not found.");
-        db.Run("UPDATE product SET revision=revision+1 WHERE id=@p0",product);
+        if(ProductsData.UnlinkVariant(db, product)!=1)throw new StoreError("Product not found.");
+        ProductsData.TouchRevision(db, product);
         store.Audit(db,user,"Unlink variant",product);
         return true;
     });

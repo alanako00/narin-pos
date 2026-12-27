@@ -5,13 +5,29 @@ using Microsoft.Data.Sqlite;
 namespace Market.Core.Infrastructure;
 
 // One coordinator per store. Nested postings receive the open transaction's connection.
-internal sealed class StoreDatabase
+internal sealed class StoreDatabase : IStoreTransactions
 {
     readonly Connections connections;
     readonly TimeProvider clock;
     internal BackupService Backups { get; }
-    internal DateTimeOffset Now => clock.GetLocalNow();
-    internal SqliteConnection Open() => connections.Open();
+    public DateTimeOffset Now => clock.GetLocalNow();
+    public StoreSession Open(bool snapshot = false)
+    {
+        var session = new StoreSession(connections.Open());
+        try
+        {
+            if (snapshot) session.BeginSnapshot();
+            return session;
+        }
+        catch
+        {
+            session.Dispose();
+            throw;
+        }
+    }
+
+    public void Audit(StoreSession db, string? user, string action, string detail) =>
+        Access.Audit(db.Connection, Now, user, action, detail);
     internal void Audit(SqliteConnection db, string? user, string action, string detail) =>
         Access.Audit(db, Now, user, action, detail);
 
@@ -82,12 +98,13 @@ internal sealed class StoreDatabase
         db.Run(script.ReadToEnd());
     }
 
-    internal T Write<T>(Func<SqliteConnection, T> save)
+    public T Write<T>(Func<StoreSession, T> save)
     {
-        using var db = Open();
+        using var session = Open();
+        var db = session.Connection;
         if (db.Value<long>("SELECT COUNT(*) FROM store") != 0) Backups.Snapshot(db, false);
         using var tx = db.BeginTransaction();
-        var result = save(db);
+        var result = save(session);
         tx.Commit();
         return result;
     }
@@ -103,7 +120,7 @@ internal sealed class StoreDatabase
         else Directory.CreateDirectory(target, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         BackupService.CopyVerified(input, Path.Combine(target, "market.db"));
         var shop = new StoreDatabase(target);
-        using var db = shop.Open();
+        using var db = shop.connections.Open();
         Check(db, true);
         shop.Audit(db, null, "Restore", "Verified snapshot restored");
         return shop;

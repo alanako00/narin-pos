@@ -1,14 +1,12 @@
-using Microsoft.Data.Sqlite;
-
 namespace Market.Core.Modules.Initialization;
 
-internal sealed class SetupModule(StoreDatabase store, IProductSetup products, IEmployeeSetup employees, ISettingsSetup settings) : ISetup
+internal sealed class SetupModule(IStoreTransactions store, IProductSetup products, IEmployeeSetup employees, ISettingsSetup settings) : ISetup
 {
     public Staff Initialize(Setup setup) => store.Write(db =>
     {
-        if (db.Value<long>("SELECT count(*) FROM store") > 0)
+        if (SetupData.StoreCount(db) > 0)
             throw new StoreError("Store already configured.");
-        db.Run("INSERT INTO store VALUES(1,@p0,@p1)", Key(), Required(setup.Store));
+        SetupData.InsertStore(db, setup);
         settings.SaveBusiness(db,new BusinessSettings(setup.Store,setup.BusinessType));
         var owner = employees.CreateUser(db, new(setup.Name, setup.Password), true);
         if (setup.Samples)

@@ -4,7 +4,12 @@ namespace Market.Core.Infrastructure;
 
 internal static class Access
 {
-    internal static Staff Authorize(SqliteConnection db, string id, bool manager = false)
+    internal static Staff Authorize(StoreSession db, string id, bool manager = false) =>
+        Authorize(db.Connection, id, manager);
+
+    internal static void RequireOwner(StoreSession db, string user) => RequireOwner(db.Connection, user);
+
+    static Staff Authorize(SqliteConnection db, string id, bool manager = false)
     {
         var staff = db.Query("SELECT id,name,manager,active,supervisor,epoch,recovery IS NOT NULL FROM employee WHERE id=@p0 AND active=1",
             ReadStaff, id).SingleOrDefault() ?? throw new UnauthorizedAccessException();

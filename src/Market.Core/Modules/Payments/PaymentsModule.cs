@@ -1,9 +1,8 @@
-using Microsoft.Data.Sqlite;
 using System.Text.Json;
 
 namespace Market.Core.Modules.Payments;
 
-internal sealed class PaymentsModule(StoreDatabase store, ISalePosting sales, IStockPosting stock, ICustomerPosting customers, IShiftPosting finance) : IPayments
+internal sealed class PaymentsModule(IStoreTransactions store, ISalePosting sales, IStockPosting stock, ICustomerPosting customers, IShiftPosting finance) : IPayments
 {
     public Receipt Pay(string user, Payment payment) => store.Write(db =>
     {
@@ -15,13 +14,13 @@ internal sealed class PaymentsModule(StoreDatabase store, ISalePosting sales, IS
             throw new StoreError("Check product quantities and duplicates.");
         var id = payment.Id.ToString("N");
         var request = JsonSerializer.Serialize(new { user, payment });
-        var previous = db.Value<string>("SELECT request FROM receipt WHERE id=@p0", id);
+        var previous = PaymentsData.PaymentRequest(db, id);
         if (previous != null)
         {
             if (previous != request) throw new StoreError("This payment reference has already been used.");
             return sales.Details(db, id);
         }
-        if(payment.Held!=null&&(refund||db.Value<long>("SELECT count(*) FROM held_sale WHERE id=@p0 AND employee=@p1",payment.Held,user)!=1))
+        if(payment.Held!=null&&(refund||PaymentsData.HeldCount(db, payment, user)!=1))
             throw new StoreError("Held sale not found.");
         var now = store.Now;
         var original = refund ? sales.Details(db, payment.Original!) : null;
@@ -53,29 +52,20 @@ internal sealed class PaymentsModule(StoreDatabase store, ISalePosting sales, IS
             cash < total - card-credit || cash > StoreLimits.Tender - card-credit || (credit>0&&cash!=total-card-credit))
             throw new StoreError("Check cash and card amounts.");
         var shift = finance.EnsureShift(db, user, now);
-        db.Run("""
-            INSERT INTO receipt(id,branch,employee,original,occurred,day,total,cash,request,shift_id,discount,card,customer,credit)
-            SELECT @p0,branch,@p1,@p2,@p3,@p4,@p5,@p6,@p7,@p8,@p9,@p10,@p11,@p12 FROM store
-            """, id, user, payment.Original, now.ToString("O"), Day(now), total, cash + card+credit, request, shift, quote.Discount+quote.OfferDiscount, card,customer,credit);
+        PaymentsData.AddReceipt(db, id, user, payment, now, total, cash, card, credit, request, shift, quote, customer);
         for (int i=0; i<lines.Count; i++)
         {
             var x = lines[i];
             var delta = refund ? x.Quantity : -x.Quantity;
-            if (x.TrackStock&&db.Run("""
-                UPDATE product SET stock=stock+@p0,revision=revision+1
-                WHERE id=@p1 AND stock+@p0 BETWEEN 0 AND @p2
-                """, delta, x.Id, StoreLimits.Stock) != 1) throw new StoreError($"Check available stock for {x.Name}.");
-            db.Run("""
-                INSERT INTO line(receipt,product,name,barcode,quantity,price,cost,net,basis,unit_label)
-                VALUES(@p0,@p1,@p2,@p3,@p4,@p5,@p6,@p7,@p8,@p9)
-                """, id, x.Id, x.Name, x.Barcode, x.Quantity, x.Price, x.Cost, x.Net, x.Basis,x.UnitLabel);
+            if (x.TrackStock&&PaymentsData.AdjustStock(db, delta, x) != 1) throw new StoreError($"Check available stock for {x.Name}.");
+            PaymentsData.AddLine(db, id, x);
             stock.RecordSerials(db,id,payment.Items[i],original);
             if(x.TrackStock)stock.Move(db, user, x.Id, delta, refund ? "Return" : "Sale", id);
         }
         if(!refund)sales.IssueWarranties(db,id,Day(now));
         var result = sales.Details(db, id);
         if(credit>0)customers.RecordCredit(db,user,customer!,refund?-credit:credit,refund?"Credit return":"Credit sale",id);
-        if(payment.Held!=null)db.Run("DELETE FROM held_sale WHERE id=@p0 AND employee=@p1",payment.Held,user);
+        if(payment.Held!=null)PaymentsData.RemoveHeld(db, payment, user);
         store.Audit(db, user, refund ? "Refund" : "Sale", $"#{result.Number} · {total} IQD · {payment.Discount} off");
         return result;
     });
