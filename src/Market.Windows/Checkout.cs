@@ -12,7 +12,6 @@ internal sealed partial class Register
         public Item Item=>new(Product.Id!,Count,Product.Price);
     }
     readonly List<BasketLine> cart=[];
-    List<Product> catalog=[];
     TextBox? search;
     TextBox? quantityEditor;
     Func<bool>? commitQuantityEditor;
@@ -32,7 +31,8 @@ internal sealed partial class Register
     }
     UIElement Checkout()
     {
-        catalog=store.Catalog(Id);
+        var catalog = store.Catalog(Id);
+        var byBarcode = catalog.ToDictionary(p => p.Barcode, StringComparer.Ordinal);
         var categories=catalog.Select(p=>p.Category).Distinct().ToList();
         var category=Choice(categories.Prepend(T("All products")),0,155);
         var input=search=Input();
@@ -42,11 +42,19 @@ internal sealed partial class Register
         basket.ItemsSource=basketRows;
         var total=Text("",24,Green,true);
         bool scanning=false;
+        string[] Render(Product p) => [p.DisplayName, Cash(p.Price),
+            p.TrackStock ? Qty(p.Stock, p.Weighted, p.UnitLabel) : T("Service"), StockTag(p)];
+        Func<Product, string[]> render = Render;
+        var rows = catalog.Select(p => new Entry(p, render)).ToList();
         void Filter()
         {
-            var term=input.Text;
-            shelf.ItemsSource=catalog.Where(p=>Matches(p,term)&&(category.SelectedIndex<=0||p.Category==categories[category.SelectedIndex-1]))
-                .Select(p=>Line(p,p.DisplayName,Cash(p.Price),p.TrackStock?Qty(p.Stock,p.Weighted,p.UnitLabel):T("Service"),StockTag(p))).ToList();
+            string term = input.Text.Trim();
+            string? selected = category.SelectedIndex <= 0 ? null : categories[category.SelectedIndex - 1];
+            shelf.ItemsSource = selected == null && term.Length == 0 ? rows : rows.Where(row =>
+            {
+                var p = (Product)row.Model;
+                return (selected == null || p.Category == selected) && (term.Length == 0 || Matches(p, term));
+            }).ToList();
         }
         Entry BasketRow(BasketLine line)=>Line(line,line.Product.DisplayName,Units(line.Count,line.Product.Weighted),
             Cash(line.Value),line.Product.Weighted?T("kg"):line.Product.UnitLabel);
@@ -177,8 +185,7 @@ internal sealed partial class Register
         string AddBarcode(string barcode)
         {
             _=User;
-            var product=catalog.FirstOrDefault(p=>p.Barcode==barcode.Trim());
-            if(product==null){input.SelectAll();throw new StoreError("Barcode not found.");}
+            if(!byBarcode.TryGetValue(barcode.Trim(), out var product)){input.SelectAll();throw new StoreError("Barcode not found.");}
             input.Clear();category.SelectedIndex=0;
             if(!Adjust(product,1))return T("Cancelled");
             var line=cart.Single(x=>x.Product.Id==product.Id);
@@ -187,13 +194,15 @@ internal sealed partial class Register
         input.TextChanged+=(_,_)=>Filter();
         category.SelectionChanged+=(_,_)=>Filter();
         input.PreviewKeyDown+=(_,e)=>{
-            if(e.Key!=Key.Enter&&(e.Key!=Key.Tab||!catalog.Any(p=>p.Barcode==input.Text.Trim())))return;
+            if(e.Key!=Key.Enter&&(e.Key!=Key.Tab||!byBarcode.ContainsKey(input.Text.Trim())))return;
             e.Handled=true;
             Guard(()=>AddBarcode(input.Text));
         };
         OnOpen(shelf,AddSelected);
         Filter();RefreshCart();
-        int warnings=catalog.Count(p=>p.TrackStock&&StockTag(p)!="");
+        var soon = DateTime.Today.AddDays(7).ToString("yyyy-MM-dd", Inv);
+        int warnings = catalog.Count(p => p.TrackStock && (p.Stock <= p.Minimum ||
+            p.Expiry != null && string.CompareOrdinal(p.Expiry, soon) <= 0));
         var hint=Text(warnings==0?T("All products"):T("Low stock")+" / "+T("Sold out")+" / "+T("Expiry")+"   ·   "+warnings,13,Muted,true);
         void OpenScanner(bool camera)
         {

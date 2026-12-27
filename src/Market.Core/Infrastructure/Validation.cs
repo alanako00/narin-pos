@@ -11,6 +11,9 @@ internal static class Validation
     {
         var version = db.Value<long>("PRAGMA user_version");
         if (version is < 1 or > 10) throw UnsupportedVersion(version);
+        // Large verification scans revisit random product and movement pages.
+        // This bounded cache is connection-local and dies with the verification connection.
+        if (full) db.Run("PRAGMA cache_size=-16384");
         if (db.Value<string>(full ? "PRAGMA integrity_check" : "PRAGMA quick_check") != "ok")
             throw new StoreError("[DB-INTEGRITY] SQLite integrity check failed. Preserve the files and verify a separate backup.");
         if (db.Value<long>("SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)") != 0)

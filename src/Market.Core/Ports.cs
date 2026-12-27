@@ -44,6 +44,7 @@ public interface IReporting
 public interface IProducts
 {
     List<Product> Catalog(string user);
+    ExpirySummary ExpiryCounts(string user);
     string SaveProduct(string user, Product product);
     int SaveProducts(string user,IReadOnlyList<Product> products);
     List<ImportRow> PreviewImport(string user,ImportRequest request);

@@ -93,7 +93,16 @@ internal sealed partial class Register : Window
         return Add(g,left,right);
     }
 
-    sealed record Entry(object Model,string[] Cells);
+    // The checkout grid is virtualized. Format its cells only when WPF requests a visible row.
+    sealed class Entry
+    {
+        readonly Func<Product, string[]>? render;
+        string[]? cells;
+        public object Model { get; }
+        public string[] Cells => cells ??= render!((Product)Model);
+        public Entry(object model, string[] cells) { Model = model; this.cells = cells; }
+        public Entry(Product product, Func<Product, string[]> render) { Model = product; this.render = render; }
+    }
     static Entry Line(object model,params object?[] cells)=>new(model,cells.Select(x=>x?.ToString()??"").ToArray());
     DataGrid Table(params string[] columns)
     {

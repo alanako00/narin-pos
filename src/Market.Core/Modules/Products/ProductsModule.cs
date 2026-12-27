@@ -6,9 +6,17 @@ internal sealed class ProductsModule(IStoreTransactions store, IStockPosting sto
 {
     public List<Product> Catalog(string user)
     {
-        using var db = store.Open();
+        using var db = store.Open(snapshot: true);
         var manager = Authorize(db, user).Manager;
         return ProductsData.Catalog(db, manager);
+    }
+
+    public ExpirySummary ExpiryCounts(string user)
+    {
+        using var db = store.Open();
+        Authorize(db, user);
+        var today = store.Now;
+        return ProductsData.ExpiryCounts(db, Day(today), Day(today.AddDays(7)));
     }
 
     public string SaveProduct(string user, Product p) => store.Write(db =>

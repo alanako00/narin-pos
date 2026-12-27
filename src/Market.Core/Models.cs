@@ -64,6 +64,7 @@ public record OrderLine(string Product, int Quantity, long Cost, string? Expiry 
 public record Order(Guid Id, string Supplier, OrderLine[] Items);
 public record Purchase(long Number, string Id, string Supplier, string Created, string State, List<OrderLine> Items);
 public record Leader(string Name, string Barcode, long Quantity, bool Weighted, long Sales,string UnitLabel="");
+public record ExpirySummary(int Expired, int Expiring);
 public record StockValue(string Name, string Barcode, long Quantity, bool Weighted, long Cost, long Value,string UnitLabel="");
 public record Overview(List<Summary> Days, List<Leader> Best, List<StockValue> Stock, List<ExpenseRow> Expenses, List<Shift> Shifts)
 {

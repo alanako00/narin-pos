@@ -108,7 +108,7 @@ internal sealed partial class Register : Window
         signedIn=false;
         quantityEditor=null;commitQuantityEditor=null;
         foreach(var window in OwnedWindows.OfType<Window>().ToList())window.Close();
-        cart.Clear();catalog.Clear();search=null;pending=null;activeHeld=null;heldLabel="";
+        cart.Clear();search=null;pending=null;activeHeld=null;heldLabel="";
         FlowDirection=language==0?FlowDirection.LeftToRight:FlowDirection.RightToLeft;
         storeName=store.StoreName()??"";
         business=store.GetBusinessSettings();
@@ -183,6 +183,7 @@ internal sealed partial class Register : Window
             Width=44,Height=44,HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(4)};
         var nav=Stack(navLogo,Text(storeName,19,Green,true));
         if(!string.IsNullOrWhiteSpace(business.Type))nav.Children.Add(Text(business.Type,12,Muted,true));
+        var expiry = business.ExpiryAlerts ? store.ExpiryCounts(Id) : null;
         foreach(var p in pages)
         {
             var link=Btn(p,()=>Navigate(p),p==page);
@@ -193,8 +194,7 @@ internal sealed partial class Register : Window
             }
             if(p=="Expiry alerts")
             {
-                var soon=DateTime.Today.AddDays(7).ToString("yyyy-MM-dd",Inv);
-                var count=store.Catalog(Id).Count(x=>x.Stock>0&&x.Expiry!=null&&string.CompareOrdinal(x.Expiry,soon)<=0);
+                var count = expiry == null ? 0 : expiry.Expired + expiry.Expiring;
                 if(count>0){link.Content=T(p)+" ("+count+")";link.Foreground=p==page?Brushes.White:Brushes.DarkRed;}
             }
             link.HorizontalContentAlignment=HorizontalAlignment.Left;
@@ -215,16 +215,13 @@ internal sealed partial class Register : Window
             "Team"=>Team(),"Audit"=>Audit(),"Backups"=>Backups(),_=>throw new InvalidOperationException()
         };
         Content=Area(Area(content,Box(heading,null,8)),side:sidebar);
-        UpdateExpiryNotice();
+        UpdateExpiryNotice(expiry);
     }
-    void UpdateExpiryNotice()
+    void UpdateExpiryNotice(ExpirySummary? counts = null)
     {
         if(expiryNotice==null||!signedIn)return;
         if(!business.ExpiryAlerts){expiryNotice.Visibility=Visibility.Collapsed;return;}
-        var today=Today;var soon=DateTime.Today.AddDays(7).ToString("yyyy-MM-dd",Inv);
-        var products=store.Catalog(Id).Where(p=>p.Stock>0&&p.Expiry!=null).ToList();
-        int expired=products.Count(p=>string.CompareOrdinal(p.Expiry,today)<0);
-        int expiring=products.Count(p=>string.CompareOrdinal(p.Expiry,today)>=0&&string.CompareOrdinal(p.Expiry,soon)<=0);
+        var (expired, expiring) = counts ?? store.ExpiryCounts(Id);
         expiryNotice.Text=expired==0&&expiring==0?"":T("Expired")+" "+expired+" · "+T("Expiring soon")+" "+expiring;
         expiryNotice.Visibility=expiryNotice.Text.Length==0?Visibility.Collapsed:Visibility.Visible;
     }

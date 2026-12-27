@@ -2,18 +2,39 @@ namespace Market.Core.Infrastructure;
 
 internal static class ProductsData
 {
-    internal static List<Product> Catalog(StoreSession db, bool manager) =>
+    internal static ExpirySummary ExpiryCounts(StoreSession db, string today, string soon) =>
         db.Connection.Query("""
-            SELECT id,barcode,name,category,cost,price,stock,minimum,supplier,art,revision,brand,weighted,expiry,unit_label,track_stock,serialized,
-                v.family,v.choice,COALESCE(w.months,0)
+            SELECT COUNT(*) FILTER (WHERE expiry < @p0), COUNT(*) FILTER (WHERE expiry >= @p0)
+            FROM product WHERE stock > 0 AND expiry <= @p1
+            """, r => new ExpirySummary(r.GetInt32(0), r.GetInt32(1)), today, soon).Single();
+
+    const string ProductColumns = """
+        SELECT id,barcode,name,category,cost,price,stock,minimum,supplier,art,revision,brand,weighted,
+               expiry,unit_label,track_stock,serialized
+        """;
+
+    // Skip optional joins for stores that have neither variants nor warranty terms.
+    // The caller holds a read snapshot across the settings and product queries.
+    internal static List<Product> Catalog(StoreSession db, bool manager)
+    {
+        var options = db.Connection.Value<long>(
+            "SELECT product_variants OR warranty_tracking FROM business_settings WHERE singleton=1") == 1;
+        var sql = options ? ProductColumns + """
+            , v.family,v.choice,COALESCE(w.months,0)
             FROM product p LEFT JOIN business_settings b ON b.singleton=1
             LEFT JOIN variant v ON v.product=p.id AND b.product_variants=1
             LEFT JOIN warranty_rule w ON w.product=p.id AND b.warranty_tracking=1 ORDER BY p.rowid
-            """, r => new Product(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3),
-                manager ? r.GetInt64(4) : null, r.GetInt64(5), r.GetInt32(6), r.GetInt32(7),
-                manager && !r.IsDBNull(8) ? r.GetString(8) : null, r.GetString(9), r.GetInt32(10), r.GetString(11), r.GetBoolean(12), r.IsDBNull(13) ? null : r.GetString(13),
-                UnitLabel:r.GetString(14),TrackStock:r.GetBoolean(15),Serialized:r.GetBoolean(16),
-                Family:r.IsDBNull(17)?null:r.GetString(17),Choice:r.IsDBNull(18)?null:r.GetString(18),WarrantyMonths:r.GetInt32(19)));
+            """ : ProductColumns + " FROM product ORDER BY rowid";
+        return db.Connection.Query(sql, r => new Product(
+            r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3),
+            manager ? r.GetInt64(4) : null, r.GetInt64(5), r.GetInt32(6), r.GetInt32(7),
+            manager && !r.IsDBNull(8) ? r.GetString(8) : null, r.GetString(9), r.GetInt32(10), r.GetString(11),
+            r.GetBoolean(12), r.IsDBNull(13) ? null : r.GetString(13), UnitLabel: r.GetString(14),
+            TrackStock: r.GetBoolean(15), Serialized: r.GetBoolean(16),
+            Family: options && !r.IsDBNull(17) ? r.GetString(17) : null,
+            Choice: options && !r.IsDBNull(18) ? r.GetString(18) : null,
+            WarrantyMonths: options ? r.GetInt32(19) : 0));
+    }
 
     internal static long Stock(StoreSession db, Product p) =>
         db.Connection.Value<long>("SELECT stock FROM product WHERE id=@p0", p.Id);

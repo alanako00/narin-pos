@@ -81,6 +81,7 @@ public sealed class Shop : IStore
     public DashboardData Dashboard(string user) => reporting.Dashboard(user);
     public ReportTable CustomReport(string user,ReportRequest input) => reporting.CustomReport(user, input);
 
+    public ExpirySummary ExpiryCounts(string user) => products.ExpiryCounts(user);
     public List<Product> Catalog(string user) => products.Catalog(user);
     public string SaveProduct(string user, Product product) => products.SaveProduct(user, product);
     public int SaveProducts(string user,IReadOnlyList<Product> products) => this.products.SaveProducts(user, products);
