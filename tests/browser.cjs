@@ -87,7 +87,9 @@ await page.locator('dialog button.primary').click();await page.locator('dialog p
 assert.equal((await page.locator('dialog pre').textContent()).length,48);await click('Close');
 await click('Sign out');await see('Welcome back');
 await fill('name','Cash');await fill('password','SomeCashierTest');await click('Sign in');await see('No items yet');
-assert.equal(await page.locator('nav button').count(),3);
+// Customer accounts are enabled in this store. Reject unexpected manager/owner routes too.
+assert.deepEqual(await page.locator('nav button').evaluateAll(buttons=>buttons.map(b=>b.dataset.do)),
+  ['page:Checkout','page:Receipts','page:Shifts','page:Customers']);
 await click('Receipts');await see('Refund for #00001');await click('Checkout');
 await page.setViewportSize({width:390,height:844});await shot('phone');
 assert.equal(await page.evaluate(()=>document.body.scrollWidth),390);

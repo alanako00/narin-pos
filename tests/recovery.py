@@ -1,4 +1,5 @@
-"""Linux process-level recovery and local API checks. Uses only disposable data."""
+"""Process-level recovery and local API checks. Uses only disposable data."""
+from contextlib import closing
 import http.cookiejar
 import json
 import os
@@ -105,7 +106,8 @@ os._exit(0)
     assert api("receipts")[0]["total"] == 2900
     assert api("products")[0]["stock"] == item["stock"]-2
     stop()
-    with sqlite3.connect(target/"market.db") as con:
+    # The connection context manager commits/rolls back but leaves the file open on Windows.
+    with closing(sqlite3.connect(target/"market.db")) as con:
         assert con.execute("PRAGMA integrity_check").fetchone()==("ok",)
         assert con.execute("PRAGMA foreign_key_check").fetchall()==[]
     print("Process interruption, WAL rollback, replay, session revocation, role gates and CLI recovery passed.")
