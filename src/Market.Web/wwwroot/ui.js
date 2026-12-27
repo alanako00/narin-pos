@@ -29,7 +29,9 @@ export const select=(name,options,v='',attrs='')=>`<select name="${name}" aria-l
 export const table=(headers,rows)=>`<div class="panel scroll"><table><thead><tr>${headers.map(x=>`<th>${t(x)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(v=>`<td>${v}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${headers.length}" class="muted">${t('No records to show')}</td></tr>`}</tbody></table></div>`;
 export const toolbar=(title,buttons='')=>`<div class="between bar"><h2>${t(title)}</h2><div class="buttons">${buttons}</div></div>`;
 export const search=title=>`<div class="search">${icon('search',20)}<input id="search" aria-label="${t(title)}" placeholder="${t(title)}" autocomplete="off" value="${esc(state.query)}">${icon('barcode',23)}</div>`;
-export const matches=p=>[p.name,p.barcode,p.category,p.brand].join(' ').toLowerCase().includes(state.query.trim().toLowerCase());
+export const serialField=(p,count)=>`<label>${esc(p.name)} × ${count} · ${t('One serial per line')}<textarea dir="ltr" rows="3" name="sn-${esc(p.id)}"></textarea></label>`;
+export const serialCodes=value=>value?.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+export const matches=p=>[p.name,p.barcode,p.category,p.brand,p.family,p.choice].join(' ').toLowerCase().includes(state.query.trim().toLowerCase());
 export const expired=p=>p.expiry&&p.expiry<state.today;
 export const find=id=>state.products.find(x=>x.id===id);
 export const languageMenu=()=>select('Language',[['en','English'],['ckb','کوردی'],['ar','العربية']],lang,'id="language"');

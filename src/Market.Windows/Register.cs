@@ -165,12 +165,16 @@ internal sealed partial class Register : Window
         if(business.Customers)pages.Add("Customers");
         if(user.Manager)
         {
-            pages.Add("Inventory");
+            pages.Insert(1,"Dashboard");
+            if(business.Customers&&business.DebtReminders)pages.Add("Debt reminders");
+            pages.AddRange(["Invoices","Inventory"]);
+            if(business.ProductVariants)pages.Add("Product variants");
+            if(business.WarrantyTracking)pages.Add("Warranty tracking");
             if(business.ExpiryAlerts)pages.Add("Expiry alerts");
             if(business.Purchasing)pages.AddRange(["Orders","Suppliers"]);
             pages.Add("Movements");
             if(business.Promotions)pages.Add("Promotions");
-            pages.Add("Reports");
+            pages.AddRange(["Reports","Custom reports"]);
         }
         if(user.Owner)pages.AddRange(["Business settings","Team","Audit","Backups","Cash drawer","Receipt customization"]);
         if(!pages.Contains(target))throw new UnauthorizedAccessException();
@@ -182,6 +186,11 @@ internal sealed partial class Register : Window
         foreach(var p in pages)
         {
             var link=Btn(p,()=>Navigate(p),p==page);
+            if(p=="Debt reminders")
+            {
+                var count=store.DebtReminders(Id).Count(x=>x.Status!="Upcoming");
+                if(count>0){link.Content=T(p)+" ("+count+")";link.Foreground=p==page?Brushes.White:Brushes.DarkRed;}
+            }
             if(p=="Expiry alerts")
             {
                 var soon=DateTime.Today.AddDays(7).ToString("yyyy-MM-dd",Inv);
@@ -198,6 +207,8 @@ internal sealed partial class Register : Window
         var heading=Area(Stack(Text(T(page),24,Ink,true),expiryNotice),side:Row(Text(T("Local mode"),13,Green,true),
             LanguageMenu(),Btn("Full screen",FullScreen)),dock:Dock.Right);
         UIElement content=page switch{
+            "Debt reminders"=>RemindersPage(),"Warranty tracking"=>WarrantiesPage(),"Product variants"=>VariantsPage(),
+            "Dashboard"=>DashboardPage(),"Invoices"=>InvoicePage(),"Custom reports"=>CustomReports(),
             "Checkout"=>Checkout(),"Receipts"=>History(),"Shifts"=>Shifts(),"Inventory"=>Inventory(),"Expiry alerts"=>ExpiryAlerts(),
             "Orders"=>Orders(),"Movements"=>Movements(),"Suppliers"=>Suppliers(),"Reports"=>Reports(),
             "Customers"=>CustomersPage(),"Promotions"=>PromotionsPage(),"Cash drawer"=>DrawerPage(),"Receipt customization"=>ReceiptCustomization(),"Business settings"=>BusinessSettingsPage(),

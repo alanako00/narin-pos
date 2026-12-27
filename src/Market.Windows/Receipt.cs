@@ -69,8 +69,12 @@ internal sealed partial class Register
 
         yield return TableRow([T("Product"),T("Qty"),T("Price (IQD)"),T("Total")+" ("+T("IQD")+")"],true);
         foreach(var item in receipt.Items!)
+        {
             yield return TableRow([item.Name,Qty(item.Quantity,item.Weighted)+(item.UnitLabel.Length>0?" "+item.UnitLabel:""),item.Price.ToString("N0",Inv),
                 item.Net.ToString("N0",Inv)]);
+            if(item.WarrantyUntil!=null)yield return Label(T("Warranty until")+"  "+item.WarrantyUntil);
+            foreach(var code in item.Serials??[])yield return Label("S/N  "+code);
+        }
 
         if(receipt.Discount>0)yield return TotalRow(T("Discount included"),receipt.Discount);
         yield return TotalRow(T("Total"),receipt.Total,true);

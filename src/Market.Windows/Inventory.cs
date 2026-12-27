@@ -21,14 +21,14 @@ internal sealed partial class Register
     {
         var products=store.Catalog(Id);
         var query=Input("",205);
-        var filter=Choice(new[]{"All products","Low stock","Sold out","Expired","Expiring soon"}.Select(T),0,155);
+        var filter=Choice(new[]{"All products","Low stock","Sold out","Expired","Expiring soon"}.Concat(business.SerialTracking?new[]{"Serial numbers"}:Array.Empty<string>()).Select(T),0,155);
         var grid=Table("Product","Barcode","Category","Brand","Price (IQD)","Cost (IQD)","In stock","Status","Expiry");
         grid.SelectionMode=DataGridSelectionMode.Extended;
         var today=Today;var soon=DateTime.Today.AddDays(7).ToString("yyyy-MM-dd",Inv);
         bool Include(Product p)=>filter.SelectedIndex switch{
             1=>p.TrackStock&&p.Stock>0&&p.Stock<=p.Minimum,2=>p.TrackStock&&p.Stock==0,
             3=>p.Expiry!=null&&string.CompareOrdinal(p.Expiry,today)<0,
-            4=>p.Expiry!=null&&string.CompareOrdinal(p.Expiry,today)>=0&&string.CompareOrdinal(p.Expiry,soon)<=0,_=>true};
+            4=>p.Expiry!=null&&string.CompareOrdinal(p.Expiry,today)>=0&&string.CompareOrdinal(p.Expiry,soon)<=0,5=>p.Serialized,_=>true};
         void Filter()=>grid.ItemsSource=products.Where(p=>Matches(p,query.Text)&&Include(p))
             .Select(p=>Line(p,p.Name,p.Barcode,p.Category,p.Brand,p.Price,p.Cost,p.TrackStock?Qty(p.Stock,p.Weighted,p.UnitLabel):T("Service"),StockTag(p),p.Expiry)).ToList();
         query.TextChanged+=(_,_)=>Filter();
@@ -54,6 +54,8 @@ internal sealed partial class Register
         OnOpen(grid,Edit);
         var alerts=products.Count(p=>p.TrackStock&&(p.Stock<=p.Minimum||p.Expiry!=null&&string.CompareOrdinal(p.Expiry,soon)<=0));
         var stocktakeButtons=Row(Btn("Stocktaking",Stocktaking),Btn("Stocktake history",StocktakeHistory));
+        var serials=Btn("Serial numbers",()=>ManageSerials(Selected<Product>(grid)));
+        if(!business.SerialTracking)serials.Visibility=Visibility.Collapsed;
         var labels=Btn("Print barcode labels",()=>PrintLabels(Selected<Product>(grid)));
         var images=Btn("Product image",()=>EditProductImage(Selected<Product>(grid)));
         labels.Visibility=business.BarcodeLabels?Visibility.Visible:Visibility.Collapsed;
@@ -62,7 +64,7 @@ internal sealed partial class Register
         return Box(Area(grid,Stack(Row(Text(T("Search inventory")),query,filter,Text(T("Status")+"  ·  "+alerts,15,Green,true)),
             Row(Btn("Add product",()=>ProductForm(null),true),Btn("Edit product",Edit),Btn("Categories & brands",Rename),
             Btn("Stock history",()=>{var p=Selected<Product>(grid);Form("Stock history",Movements(p.Id),width:920);}),
-            labels,images,
+            labels,images,serials,
             Btn("Bulk price updates",()=>BulkPrices(grid.SelectedItems.Cast<Entry>().Select(x=>(Product)x.Model).ToList())),
             Btn("Import Excel",ImportExcel)),stocktakeButtons),ProductPreview(grid)));
     }
@@ -87,6 +89,7 @@ internal sealed partial class Register
             bool tracked=track.IsChecked==true;
             if(!tracked){unit.SelectedIndex=0;stock.Text="0";min.Text="0";expiry.Clear();supplier.SelectedIndex=0;}
             stock.IsEnabled=min.IsEnabled=expiry.IsEnabled=supplier.IsEnabled=tracked;
+            if(p?.Serialized==true)stock.IsEnabled=false;
             unit.IsEnabled=tracked&&p==null;
             unitLabel.IsEnabled=unit.SelectedIndex==0;
         }
@@ -142,10 +145,14 @@ internal sealed partial class Register
             var lines=Table("Product","Quantity","Unit cost","Expiry");lines.Height=280;
             lines.ItemsSource=order.Items.Select(x=>Line(x,products[x.Product].Name,Qty(x.Quantity,products[x.Product].Weighted),Cash(x.Cost),x.Expiry)).ToList();
             var body=Stack(Text(order.Supplier+"  ·  "+T(order.State)),lines);
+            var serials=order.Items.Where(x=>products[x.Product].Serialized).ToDictionary(x=>x.Product,x=>SerialBox());
+            if(order.State=="Pending")
+                foreach(var item in order.Items.Where(x=>serials.ContainsKey(x.Product)))
+                    body.Children.Add(Field(products[item.Product].Name+" × "+item.Quantity+" · "+T("One serial per line"),serials[item.Product]));
             void Finish(bool receive)
             {
                 if(!Confirm(T(receive?"Receive all items into inventory?":"Cancel this order?")))return;
-                store.FinishOrder(Id,order.Id,receive);
+                store.FinishOrder(Id,order.Id,receive,receive?new Receiving(serials.ToDictionary(x=>x.Key,x=>ReadCodes(x.Value))):null);
                 Front.Close();
                 Navigate(page);
             }

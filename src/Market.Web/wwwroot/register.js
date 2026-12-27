@@ -1,6 +1,6 @@
 import {directPrint} from "./thermal.js";
 import {desktop,prefs,transient,persist,setCart} from './platform.js';
-import {$,state as s,t,esc,btn,tool,icon,fmt,money,stamp,serial,units,qty,rawQty,lineValue,id,num,tick,select,dialog,notify,api,search,matches,expired,find,table,limits} from './ui.js';
+import {$,state as s,t,esc,btn,tool,icon,fmt,money,stamp,serial,units,qty,rawQty,lineValue,id,num,tick,select,dialog,notify,api,search,matches,expired,find,table,limits,serialField,serialCodes} from './ui.js';
 import {picture} from './art.js';
 import {receiptLogo} from './batch.js';
 
@@ -21,7 +21,7 @@ export function grid(){
     const tag=p.trackStock===false?'Service':expired(p)?'Expired':!p.stock?'Sold out':p.stock<=p.minimum?'Low stock':'';
     return btn('add:'+p.id,`<div class="image ${esc(p.art)}">${picture(p.art)}
       ${tag?`<small class="tag">${t(tag)}</small>`:''}</div>
-      <strong>${esc(p.name)}</strong><div><b>${money(p.price)}${p.weighted?' / '+t('kg'):p.unitLabel?' / '+esc(p.unitLabel):''}</b><span>${icon('plus',16)}</span></div>`,
+      <strong>${esc(p.displayName||p.name)}</strong><div><b>${money(p.price)}${p.weighted?' / '+t('kg'):p.unitLabel?' / '+esc(p.unitLabel):''}</b><span>${icon('plus',16)}</span></div>`,
       'product',available(p)>0&&!expired(p)?'':'disabled');
   }).join('')||`<div class="empty">${icon('Inventory',40)}<h3>${t(s.products.length?'No matches':'Your shelves are empty')}</h3>
     ${!s.products.length&&s.user.manager?btn('product','Add first product','primary'):''}</div>`;
@@ -56,7 +56,7 @@ function basket(){
   setCart(!!s.cart.length);
   const count=s.cart.reduce((n,x)=>n+(x.weighted?1:x.quantity),0);
   $('#cart').innerHTML=`<div class="between"><h2>${t('Current sale')} <em>${count}</em></h2>${s.cart.length?tool('clear','trash','Clear sale'):''}</div>
-    <div class="lines">${s.cart.map(x=>`<div class="line"><div class="between"><strong>${esc(x.name)}</strong><b>${fmt(lineValue(x.quantity,x.price,x))}</b></div>
+    <div class="lines">${s.cart.map(x=>`<div class="line"><div class="between"><strong>${esc(x.displayName||x.name)}</strong><b>${fmt(lineValue(x.quantity,x.price,x))}</b></div>
     <div class="between"><small>${money(x.price)} / ${esc(x.weighted?t('kg'):x.unitLabel||t('item'))}</small><div class="step">${tool('down:'+x.id,x.weighted?'trash':'minus','Remove one')}${esc(units(x.quantity,x))}${tool('add:'+x.id,x.weighted?'edit':'plus',x.weighted?'Set weight':'Add one')}</div></div></div>`).join('')||
     `<div class="empty"><div class="round">${icon('basket',38)}</div><h3>${t('No items yet')}</h3>${t('Scan a barcode or select a product')}</div>`}</div>
     <div class="totals"><div class="between muted">${t('Items')} <span>${count}</span></div><div class="between"><h2>${t('Total')}</h2><h2>${money(total())}</h2></div>
@@ -69,6 +69,7 @@ async function charge(){
   if(!s.cart.length)return;
   const [customers,offers]=await Promise.all([s.business?.customers!==false?api('customers'):[],s.business?.promotions!==false?api('promotions'):[]]);
   dialog('Payment',`<div class="summary">${t('Total due')}<h1 id="due">${money(total())}</h1></div>
+    ${s.cart.filter(x=>find(x.id)?.serialized).map(x=>serialField(x,x.quantity)).join('')}
     ${s.business?.promotions!==false?tick('offers','Apply special offers',true):''}
     <div class="pair">${num('Discount (IQD)','discount',0,0,total()-1)}${num('Discount (%)','percent',0,0,99)}</div>
     ${s.business?.customers!==false?select('customer',[['',t('None')],...customers.map(c=>[c.id,c.name+' · '+c.phone])],'')+num('Credit sale (IQD)','credit',0,0,total()):''}
@@ -100,7 +101,7 @@ async function charge(){
     $('#change').textContent=due<=0||due<Number(card.value)+credit||credit>0&&(!form.elements.customer?.value||Number(cash.value)!==remaining)?t('Check cash and card amounts.'):
       +cash.value>=remaining?money(cash.value-remaining):t('Insufficient cash');
   }
-  form.oninput=e=>update(e.target!==cash);
+  form.oninput=e=>{if(e.target.tagName!=='TEXTAREA')update(e.target!==cash);};
   update(true);
 }
 async function pay(body,print){
@@ -134,7 +135,7 @@ function showReceipt(r,completed=false){
   const paper=`<div class="paper"><img width="80" alt="" src="${receiptLogo(settings.logo)}"><h2>${esc(settings.title||s.store)}</h2>
     ${settings.address?`<p>${esc(settings.address)}</p>`:''}${settings.phone?`<p>${esc(settings.phone)}</p>`:''}
     <p>${t(refund?'Refund':'Sale')} ${serial(r.number)} ${refund?t('for')+' '+serial(r.original):''}<br>${stamp(r.occurred)} · ${esc(r.employee)}</p>
-    ${r.items.map(x=>`<div class="between"><span>${esc(x.name)}<small>${esc(units(x.quantity,x))} × ${fmt(x.price)}</small></span><b>${fmt(x.net)}</b></div>`).join('')}
+    ${r.items.map(x=>`<div class="between"><span>${esc(x.name)}<small>${esc(units(x.quantity,x))} × ${fmt(x.price)}</small>${x.warrantyUntil?`<small>${t('Warranty until')} ${esc(x.warrantyUntil)}</small>`:''}${(x.serials||[]).map(code=>`<small dir="ltr">S/N ${esc(code)}</small>`).join('')}</span><b>${fmt(x.net)}</b></div>`).join('')}
     ${r.discount?amount('Discount included',r.discount):''}
     <div class="between"><strong>${t(refund?'Refund':'Total')}</strong><strong>${money(r.total)}</strong></div>
     ${amount(refund?'Cash refunded':'Cash received',r.cash)}${r.card?amount('Card',r.card):''}
@@ -143,6 +144,8 @@ function showReceipt(r,completed=false){
   $('#print').innerHTML=paper;
   dialog(completed?(refund?'Refund complete':'Sale complete'):t('Receipt')+' '+serial(r.number),paper+
     `<div class="error" role="alert"></div><div class="actions">${btn('print',icon('print')+' '+t('Print receipt'),'primary')}
+    ${s.user.manager&&!refund&&s.business.warrantyTracking&&r.items.some(x=>!x.warrantyUntil&&x.quantity>x.returned)?btn('featureWarranty:'+r.id,'Add warranty','secondary'):''}
+    ${s.user.manager&&!refund?btn('insightInvoice:'+r.id,'Invoice','secondary'):''}
     ${s.user.manager&&!refund&&r.items.some(x=>x.returned<x.quantity)?btn('refund','Return items','secondary'):''}</div>`);
 }
 function returnItems(){
@@ -151,7 +154,9 @@ function returnItems(){
 async function refund(){
   const creditBalance=receipt.credit&&receipt.customer?(await api('customers')).find(c=>c.id===receipt.customer)?.balance||0:0;
   dialog('Return items',`<p>${serial(receipt.number)} · ${t('Returned items go back into stock.')}</p>
-    ${receipt.items.map(x=>num(esc(x.name)+' · '+esc(units(x.quantity-x.returned,x))+' '+t('available'),x.id,0,0,qty(x.quantity-x.returned,x),x.weighted?0.001:1)).join('')}
+    ${receipt.items.map(x=>num(esc(x.name)+' · '+esc(units(x.quantity-x.returned,x))+' '+t('available'),x.id,0,0,qty(x.quantity-x.returned,x),x.weighted?0.001:1)+
+      (x.quantity>x.returned&&(x.serials||find(x.id)?.serialized)?
+        `<small dir="ltr">${esc(x.returnableSerials?.join(' · '))}</small>`+serialField(x,x.quantity-x.returned):'')).join('')}
     <strong id="due"></strong>`,'refund','Confirm refund');
   $('#refund').oninput=()=>{
     const due=returnItems().reduce((n,x)=>n+Number(BigInt(x.net)*BigInt(x.returned+x.take)/BigInt(x.quantity))-x.refunded,0);
@@ -190,10 +195,10 @@ export async function registerSubmit(form,d){
     case 'charge':
       if(desktop)prefs.printer=d.Printer;
       prefs.print=d.print?'yes':'no';await persist();
-      return pay({items:s.cart.map(({id,quantity,price})=>({id,quantity,price})),cash:+d.cash,card:+(d.card||0),discount:+(d.discount||0),
+      return pay({items:s.cart.map(({id,quantity,price})=>({id,quantity,price,serials:serialCodes(d['sn-'+id])})),cash:+d.cash,card:+(d.card||0),discount:+(d.discount||0),
         percent:+(d.percent||0),applyOffers:!!d.offers,customer:d.customer||null,credit:+(d.credit||0),expectedTotal},!!d.print);
     case 'refund':{
-      const items=returnItems().map(x=>({id:x.id,quantity:x.take,price:x.price}));
+      const items=returnItems().map(x=>({id:x.id,quantity:x.take,price:x.price,serials:serialCodes(d['sn-'+x.id])}));
       if(!items.length)throw Error('Select at least one item.');
       return pay({items,cash:0,original:receipt.id},false);
     }

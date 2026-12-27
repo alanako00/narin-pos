@@ -231,3 +231,24 @@ th,td{padding:14px}
 }
 
 body[aria-busy=true] :is(button,select,a,input){pointer-events:none}body[aria-busy=true]{cursor:progress}
+textarea{width:100%;resize:vertical;border:1px solid var(--edge);border-radius:8px;padding:10px;font:inherit;color:var(--ink)}
+textarea:focus{outline:2px solid var(--green)}
+#codeList .scroll{max-height:205px}
+#findInvoice{flex-direction:row;align-items:end}
+#customReport{padding:20px;margin-bottom:22px}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px}
+#customResults td{min-width:115px}
+#customResults tbody tr:first-child{background:var(--mint);font-weight:700}
+dialog:has(.invoice){width:min(760px,95vw)}
+.invoice{display:grid;gap:13px;margin-bottom:24px;overflow-wrap:anywhere}
+.invoice table{white-space:normal;table-layout:fixed}
+.invoice :is(th,td){text-align:end;padding:10px 8px}
+.invoice :is(th,td):first-child{text-align:start;width:43%}
+.invoice small,.paper small{white-space:normal;overflow-wrap:anywhere}
+@media print{
+ #print:has(.invoice){width:100%;font:11pt sans-serif}
+ .invoice{display:block}
+ .invoice>*{margin-bottom:12px}
+ .invoice .scroll{overflow:visible}
+ .invoice tr{break-inside:avoid}
+}

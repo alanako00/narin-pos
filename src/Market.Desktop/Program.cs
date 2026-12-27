@@ -127,6 +127,9 @@ internal sealed class DesktopHost(PhotinoWindow window, DesktopSession session, 
                 session.RequireUser();
                 Thermal.Print(data.GetProperty("width").GetInt32(),data.GetProperty("bitmap").GetBytesFromBase64());
                 return true;
+            case "desktop/custom-excel":
+                var input=data.Deserialize<ReportRequest>(Json)??throw new StoreError("Invalid input.");
+                return Save(session.CustomExcel(input),input.From,"xlsx");
             case "desktop/excel":
                 var period=data.GetString()!;
                 return Save(session.Excel(period),period,"xlsx");

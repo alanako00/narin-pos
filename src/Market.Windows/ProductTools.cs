@@ -10,10 +10,18 @@ internal sealed partial class Register
     static BitmapSource? DecodePhoto(byte[]? bytes)
     {
         if(bytes==null)return null;
-        using var input=new MemoryStream(bytes);
-        var image=new BitmapImage();
-        image.BeginInit();image.CacheOption=BitmapCacheOption.OnLoad;image.StreamSource=input;image.DecodePixelWidth=320;image.EndInit();
-        image.Freeze();return image;
+        try
+        {
+            using var input=new MemoryStream(bytes);
+            var image=new BitmapImage();
+            image.BeginInit();image.CacheOption=BitmapCacheOption.OnLoad;image.StreamSource=input;image.DecodePixelWidth=320;image.EndInit();
+            image.Freeze();return image;
+        }
+        catch(Exception error) when(error is IOException or NotSupportedException or ArgumentException or System.FormatException or System.Runtime.InteropServices.COMException)
+        {
+            // A damaged optional image must not prevent sign-in or receipt printing.
+            return null;
+        }
     }
     byte[]? ChoosePhoto()
     {

@@ -50,11 +50,14 @@ public static class CatalogExcel
     public static List<Dictionary<string,string>> Read(Stream input)
     {
         using var zip=new ZipArchive(input,ZipArchiveMode.Read,true);
-        if(zip.Entries.Sum(x=>x.Length)>100_000_000)throw new StoreError("Excel file is too large.");
+        if(zip.Entries.Count>4096||zip.Entries.Any(x=>x.Length>100_000_000)||zip.Entries.Sum(x=>x.Length)>100_000_000)throw new StoreError("Excel file is too large.");
         XElement ReadXml(string name)
         {
             using var data=(zip.GetEntry(name)??throw new StoreError("Invalid Excel workbook.")).Open();
-            return XElement.Load(data);
+            using var reader=System.Xml.XmlReader.Create(data,new System.Xml.XmlReaderSettings{
+                DtdProcessing=System.Xml.DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=100_000_000
+            });
+            return XElement.Load(reader);
         }
         var workbook=ReadXml("xl/workbook.xml");
         bool date1904=(string?)workbook.Element(Sheet+"workbookPr")?.Attribute("date1904") is "1" or "true";
@@ -75,7 +78,7 @@ public static class CatalogExcel
             foreach(var c in row.Elements(Sheet+"c"))
             {
                 if(c.Element(Sheet+"f")!=null)throw new StoreError("Replace Excel formulas with values before importing.");
-                int column=0;foreach(char ch in ((string?)c.Attribute("r")??"").TakeWhile(char.IsAsciiLetterUpper)){column=checked(column*26+ch-'A'+1);}
+                int column=0;foreach(char ch in ((string?)c.Attribute("r")??"").TakeWhile(char.IsAsciiLetterUpper)){column=column*26+ch-'A'+1;if(column>256)break;}
                 if(column==0||column>256)continue;
                 string value=(string?)c.Element(Sheet+"v")??"";
                 var type=(string?)c.Attribute("t");

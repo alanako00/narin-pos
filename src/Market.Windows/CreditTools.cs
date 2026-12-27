@@ -25,6 +25,18 @@ internal sealed partial class Register
                 if(Confirm(T("Open the cash drawer now?")))Thermal.OpenDrawer(names[choices.SelectedIndex-1]);
             }))));
     }
+    bool RecordRepayment(string customer,string name)
+    {
+        var cash=Input("0");var card=Input("0");var reference=Guid.NewGuid();
+        long paid=0;
+        var balance=store.Customers(Id).Single(x=>x.Id==customer).Balance;
+        if(!Form("Record repayment",Stack(Text(name+" · "+Cash(balance),18,Green,true),Field("Cash",cash),Field("Card",card)),()=>{
+            paid=RegisterInput.OptionalMoney(cash.Text);
+            store.RepayCustomer(Id,customer,reference,paid,RegisterInput.OptionalMoney(card.Text));
+        },"Record repayment",focus:cash))return false;
+        OpenDrawerAfterPayment(paid);
+        return true;
+    }
     UIElement CustomersPage()
     {
         var query=Input();var grid=Table("Customer","Phone","Outstanding");
@@ -47,15 +59,7 @@ internal sealed partial class Register
                 balance.Text=T("Outstanding")+"  "+Cash(store.Customers(Id).Single(x=>x.Id==customer.Id).Balance);
                 ledger.ItemsSource=store.CustomerLedger(Id,customer.Id!).Select(x=>Line(x,Stamp(x.Occurred),T(x.Reason),x.Employee,Cash(x.Amount),Cash(x.Cash),Cash(x.Card))).ToList();
             }
-            void Repay()
-            {
-                var cash=Input("0");var card=Input("0");var reference=Guid.NewGuid();
-                long paid=0;
-                if(Form("Record repayment",Stack(Field("Cash",cash),Field("Card",card)),()=>{
-                    paid=RegisterInput.OptionalMoney(cash.Text);
-                    store.RepayCustomer(Id,customer.Id!,reference,paid,RegisterInput.OptionalMoney(card.Text));
-                },"Record repayment",focus:cash)){OpenDrawerAfterPayment(paid);Refresh();}
-            }
+            void Repay(){if(RecordRepayment(customer.Id!,customer.Name))Refresh();}
             Refresh();
             Form("Customer statement",Stack(Text(customer.Name,22,Ink,true),balance,ledger,Btn("Record repayment",Repay,true)),width:800);
             Load();

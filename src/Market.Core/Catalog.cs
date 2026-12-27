@@ -137,12 +137,16 @@ public sealed partial class Shop
         using var db = Open();
         var manager = Authorize(db, user).Manager;
         return db.Query("""
-            SELECT id,barcode,name,category,cost,price,stock,minimum,supplier,art,revision,brand,weighted,expiry,unit_label,track_stock
-            FROM product ORDER BY rowid
+            SELECT id,barcode,name,category,cost,price,stock,minimum,supplier,art,revision,brand,weighted,expiry,unit_label,track_stock,serialized,
+                v.family,v.choice,COALESCE(w.months,0)
+            FROM product p LEFT JOIN business_settings b ON b.singleton=1
+            LEFT JOIN variant v ON v.product=p.id AND b.product_variants=1
+            LEFT JOIN warranty_rule w ON w.product=p.id AND b.warranty_tracking=1 ORDER BY p.rowid
             """, r => new Product(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3),
                 manager ? r.GetInt64(4) : null, r.GetInt64(5), r.GetInt32(6), r.GetInt32(7),
                 manager && !r.IsDBNull(8) ? r.GetString(8) : null, r.GetString(9), r.GetInt32(10), r.GetString(11), r.GetBoolean(12), r.IsDBNull(13) ? null : r.GetString(13),
-                UnitLabel:r.GetString(14),TrackStock:r.GetBoolean(15)));
+                UnitLabel:r.GetString(14),TrackStock:r.GetBoolean(15),Serialized:r.GetBoolean(16),
+                Family:r.IsDBNull(17)?null:r.GetString(17),Choice:r.IsDBNull(18)?null:r.GetString(18),WarrantyMonths:r.GetInt32(19)));
     }
 
     public string SaveProduct(string user, Product p) => Write(db =>
@@ -153,7 +157,7 @@ public sealed partial class Shop
 
     public int SaveProducts(string user,IReadOnlyList<Product> products)=>Write(db=>{
         Authorize(db,user,true);
-        if(products.Count==0||products.Count>20000||products.Select(p=>p.Barcode.Trim()).Distinct(StringComparer.Ordinal).Count()!=products.Count||
+        if(products.Count==0||products.Count>20000||products.Any(p=>p==null||string.IsNullOrWhiteSpace(p.Barcode))||products.Select(p=>p.Barcode.Trim()).Distinct(StringComparer.Ordinal).Count()!=products.Count||
             products.Where(p=>p.Id!=null).Select(p=>p.Id).Distinct().Count()!=products.Count(p=>p.Id!=null))
             throw new StoreError("Check product quantities and duplicates.");
         foreach(var product in products)SaveProduct(db,user,product);
@@ -170,8 +174,11 @@ public sealed partial class Shop
         p = p with { Expiry = Expiry(p.Expiry), Brand = string.IsNullOrWhiteSpace(p.Brand) ? "" : Required(p.Brand, 60),
             UnitLabel=p.Weighted?"":string.IsNullOrWhiteSpace(p.UnitLabel)?"":Required(p.UnitLabel,24) };
         Audit(db, user, p.Id == null ? "New product" : "Edit product", $"{p.Barcode} · {p.Name} · {p.Price} IQD");
+        if (p.Id == null && p.Serialized) throw new StoreError("Save the product first, then assign serial numbers in Inventory.");
         if (p.Id == null) return InsertProduct(db, user, p, "box");
         var oldStock = db.Value<long>("SELECT stock FROM product WHERE id=@p0", p.Id);
+        if (oldStock != p.Stock && db.Value<long>("SELECT serialized FROM product WHERE id=@p0",p.Id)==1)
+            throw new StoreError("Use Serial numbers to change tracked stock.");
         if (db.Run("""
             UPDATE product SET name=@p0,barcode=@p1,category=@p2,cost=@p3,price=@p4,stock=@p5,
                 minimum=@p6,supplier=@p7,brand=@p10,expiry=@p11,unit_label=@p13,revision=revision+1 WHERE id=@p8 AND revision=@p9 AND weighted=@p12 AND track_stock=@p14

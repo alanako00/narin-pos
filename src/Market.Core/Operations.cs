@@ -102,6 +102,8 @@ public sealed partial class Shop
         using var db=Open();
         var branch=db.Value<string>("SELECT branch FROM store");
         if(string.IsNullOrEmpty(branch))throw new StoreError("Set up your store first.");
+        if(branch.Length>80||branch.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c!='-'&&c!='_'))
+            throw new StoreError("Invalid store identifier.");
         if(!Directory.Exists(folder))throw new StoreError("Backup folder is unavailable.");
         lock(backupLock)
         {

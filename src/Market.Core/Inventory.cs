@@ -76,7 +76,7 @@ public sealed partial class Shop
         return rows;
     }
 
-    public bool FinishOrder(string user, string id, bool receive) => Write(db =>
+    public bool FinishOrder(string user, string id, bool receive, Receiving? input=null) => Write(db =>
     {
         Authorize(db, user, true);
         var state = receive ? "Received" : "Cancelled";
@@ -93,6 +93,10 @@ public sealed partial class Shop
                 throw new StoreError("Use a separate product for a different expiry date.");
             if (item.Expiry != null && string.CompareOrdinal(item.Expiry, Day(Now)) < 0)
                 throw new StoreError("Cannot receive expired stock.");
+            if (db.Value<long>("SELECT serialized FROM product WHERE id=@p0",item.Product)==1)
+                AddUnits(db,item.Product,Codes(input?.Serials?.GetValueOrDefault(item.Product),item.Quantity));
+            else if(input?.Serials?.ContainsKey(item.Product)==true)
+                throw new StoreError("Tracking is off for this product.");
             var cost = Round(p.Stock * p.Cost + item.Quantity * item.Cost, p.Stock + item.Quantity);
             db.Run("""
                 UPDATE product SET stock=stock+@p0,cost=@p1,expiry=@p2,revision=revision+1,

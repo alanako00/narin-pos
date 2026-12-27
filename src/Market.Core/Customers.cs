@@ -91,7 +91,7 @@ public sealed partial class Shop
     {
         var gross=lines.Sum(x=>x.Net);
         if(gross>StoreLimits.SaleTotal)throw new StoreError("Sale total exceeds the limit.");
-        if(percent is <0 or >99||discount<0)throw new StoreError("Check discount percentage.");
+        if(percent is <0 or >99||discount is <0 or >StoreLimits.SaleTotal)throw new StoreError("Check discount percentage.");
         if(offers)for(int i=0;i<lines.Count;i++)
         {
             var line=lines[i];var rate=db.Value<long>("SELECT percent FROM promotion WHERE product=@p0 AND starts<=@p1 AND ends>=@p1",line.Id,day);
@@ -106,7 +106,7 @@ public sealed partial class Shop
     public SaleQuote Quote(string user,Item[] items,long discount,int percent,bool offers)
     {
         using var db=Open();using var tx=db.BeginTransaction(deferred:true);Authorize(db,user);
-        if(items.Length==0||items.Length>StoreLimits.TransactionLines||items.Any(x=>x.Quantity<1||x.Quantity>StoreLimits.Stock)||
+        if(items==null||items.Length==0||items.Length>StoreLimits.TransactionLines||items.Any(x=>x==null||x.Quantity<1||x.Quantity>StoreLimits.Stock)||
             items.DistinctBy(x=>x.Id).Count()!=items.Length)throw new StoreError("Check product quantities and duplicates.");
         var day=Day(Now);
         return ApplyDiscounts(db,items.Select(x=>PriceLine(db,x,day)).ToList(),discount,percent,offers,day);

@@ -1,4 +1,4 @@
-import {$,state as s,t,esc,btn,tool,fmt,money,stamp,serial,units,qty,rawQty,lineValue,id,num,field,hidden,select,dialog,notify,api,search,matches,expired,find,table,toolbar,limits} from './ui.js';
+import {$,state as s,t,esc,btn,tool,fmt,money,stamp,serial,units,qty,rawQty,lineValue,id,num,field,hidden,select,dialog,notify,api,search,matches,expired,find,table,toolbar,limits,serialField,serialCodes} from './ui.js';
 
 const byGroup=field=>[...new Set(s.products.map(p=>p[field]).filter(Boolean))].sort();
 const supplierSelect=(value,mandatory=false)=>select('supplier',[['',t(mandatory?'Select supplier':'None')],...s.suppliers.map(x=>[x.id,x.name])],value,mandatory?'required':'');
@@ -8,6 +8,7 @@ export const warnings=()=>s.products.filter(p=>p.trackStock!==false&&(p.stock<=p
 export function inventory(){
   const filters=[['','All products',()=>true],['low','Low stock',p=>p.trackStock!==false&&p.stock<=p.minimum],['out','Sold out',p=>p.trackStock!==false&&!p.stock]];
   if(s.business?.expiryAlerts!==false)filters.push(['soon','Expiring soon',p=>tag(p)==='Expiring soon'],['expired','Expired',expired]);
+  if(s.business?.serialTracking)filters.push(['serial','Serial numbers',p=>p.serialized]);
   if(!filters.some(x=>x[0]===s.filter))s.filter='';
   $('#filters').innerHTML=filters.map(([key,label,test])=>btn('filter:'+key,t(label)+' · '+s.products.filter(test).length,s.filter===key?'selected':'')).join('');
   const filtered=s.products.filter(p=>matches(p)&&filters.find(x=>x[0]===s.filter)[2](p));
@@ -16,7 +17,8 @@ export function inventory(){
       `<strong>${esc(p.name)}</strong><small>${esc(p.barcode)} ${esc(p.brand)}</small>`,esc(p.category),fmt(p.cost),fmt(p.price),
       `<b class="${p.trackStock!==false&&p.stock<=p.minimum?'warn':''}">${p.trackStock===false?t('Service'):esc(units(p.stock,p))}</b>`,esc(p.expiry||'—')+`<small class="warn">${s.business?.expiryAlerts!==false?t(tag(p)):''}</small>`,
       esc(s.suppliers.find(x=>x.id===p.supplier)?.name||'—'),
-      tool('movements:'+p.id,'Receipts','Movements')+tool('product:'+p.id,'edit','Edit product')]));
+      tool('movements:'+p.id,'Receipts','Movements')+tool('product:'+p.id,'edit','Edit product')+
+      (s.business?.serialTracking&&p.trackStock&&!p.weighted?btn('serials:'+p.id,'Serial numbers',p.serialized?'primary':'secondary'):'')]));
   if(filtered.length>s.limit)$('#stock').insertAdjacentHTML('beforeend',btn('more','Show more products','secondary'));
 }
 function productForm(key){
@@ -33,6 +35,7 @@ function productForm(key){
     <div class="pair">${field('Expiry','expiry',p?.expiry,'type="date"')}<label>${t('Supplier')}${supplierSelect(p?.supplier)}</label></div>
     ${p?field('Stock adjustment reason','reason','','maxlength="120"'):''}
     ${hidden('id',p?.id)}${hidden('revision',p?.revision||0)}`,'product','Save product');
+  if(p?.serialized)$('#product [name=stock]').readOnly=true;
   const unit=$('[name=unit]');
   unit.onchange=()=>{for(const el of [$('#product [name=stock]'),$('[name=minimum]')]){
     el.step=unit.value==='kg'?0.001:1;el.max=unit.value==='kg'?limits.stock/1000:limits.stock;
@@ -78,7 +81,8 @@ function showOrder(order){
     return [esc(p.name),esc(units(x.quantity,p)),money(x.cost),esc(x.expiry||'—')];
   });
   dialog(t('Purchase order')+' '+serial(order.number),`<p>${esc(order.supplier)} · ${t(order.state)}</p>`+
-    table(['Product','Quantity','Unit cost','Expiry'],rows)+`<div class="actions">${order.state==='Pending'?
+    table(['Product','Quantity','Unit cost','Expiry'],rows)+
+    (order.state==='Pending'?order.items.filter(x=>find(x.product).serialized).map(x=>serialField(find(x.product),x.quantity)).join(''):'')+`<div class="actions">${order.state==='Pending'?
       btn('receive:'+order.id,'Receive stock','primary')+btn('cancelOrder:'+order.id,'Cancel order','secondary'):''}</div>`);
 }
 export async function inventoryPage(){
@@ -102,6 +106,23 @@ export async function inventoryPage(){
 }
 export async function inventoryAction(cmd,key,b){
   switch(cmd){
+    case 'serials':{
+      const p=find(key),units=await api('serials/'+key);
+      const options=p.serialized?[['add',t('Add units')],['remove',t('Remove units')],['disable',t('Disable tracking')]]:[['enable',t('Enable tracking')]];
+      dialog('Serial numbers',`<h3>${esc(p.name)} · ${t('In stock')} ${p.stock}</h3>`+
+        (units.length?field('Find serial','searchCodes','','autocomplete="off"')+'<div id="codeList"></div>':'')+
+        select('mode',options)+(p.serialized?'':`<p>${t('Assign one serial to each unit already in stock.')}</p>`)+
+        `<label>${t('One serial per line')}<textarea dir="ltr" name="codes" rows="4"></textarea></label>`,'serialChange');
+      const form=$('#serialChange');form.dataset.product=key;
+      form.elements.mode.onchange=()=>form.elements.codes.disabled=form.elements.mode.value==='disable';
+      if(units.length){
+        const search=form.elements.searchCodes;
+        search.oninput=()=>$('#codeList').innerHTML=table(['Serial number','Status','Receipt'],units.filter(x=>x.code.includes(search.value.trim().toUpperCase()))
+          .map(x=>[esc(x.code),t(x.sale?'Sold':'In stock'),x.sale?serial(x.sale):'—']));
+        search.oninput();
+      }
+      form.elements.codes.focus();break;
+    }
     case 'product':productForm(key);break;
     case 'filter':s.filter=key;s.limit=60;inventory();break;
     case 'supplier':{
@@ -123,11 +144,18 @@ export async function inventoryAction(cmd,key,b){
     case 'order':showOrder(orders.find(x=>x.id===key));break;
     case 'receive':case 'cancelOrder':
       if(!confirm(t(cmd==='receive'?'Receive all items into inventory?':'Cancel this order?')))return;
-      await api('orders/'+key+'/'+(cmd==='receive'),{});return true;
+      const serials=Object.fromEntries([...document.querySelectorAll('#modal textarea[name^="sn-"]')].map(el=>[el.name.slice(3),serialCodes(el.value)]));
+      await api('orders/'+key+'/'+(cmd==='receive'),{serials});return true;
   }
 }
 export async function inventorySubmit(form,d){
   switch(form.getAttribute('id')){
+    case 'serialChange':{
+      const p=find(form.dataset.product);
+      if(d.mode==='disable'&&!confirm(t('Remove current serial assignments and keep stock quantities?')))return false;
+      await api('serials',{product:p.id,revision:p.revision,action:d.mode,codes:serialCodes(d.codes)||[]});
+      break;
+    }
     case 'product':{
       const old=find(d.id);
       d.weighted=old?.weighted??(d.unit==='kg');

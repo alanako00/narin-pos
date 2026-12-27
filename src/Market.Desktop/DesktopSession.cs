@@ -82,6 +82,10 @@ public sealed class DesktopSession(IStore store, TimeProvider? time = null)
             return true;
         }
         var user = RequireUser().Id;
+        if(path=="warranties"&&!read){store.SaveWarranty(user,Input<WarrantyInput>());return true;}
+        if(path=="debt-reminders"&&!read){store.SetReminder(user,Input<ReminderInput>());return true;}
+        if(route is ["variants",var variantId,"unlink"]&&!read){store.UnlinkVariant(user,variantId);return true;}
+        if(path=="serials"&&!read){store.ChangeSerials(user,Input<SerialChange>());return true;}
         if(path=="receipt-settings"&&!read){store.SetReceiptSettings(user,Input<ReceiptSettings>());return true;}
         if(path=="business-settings"&&!read){store.SetBusinessSettings(user,Input<BusinessSettings>());return true;}
         if(path=="customer-repayment"&&!read){var p=Input<RepaymentRequest>();store.RepayCustomer(user,p.Customer,p.Reference,p.Cash,p.Card);return true;}
@@ -89,6 +93,16 @@ public sealed class DesktopSession(IStore store, TimeProvider? time = null)
         if(route is ["promotions",var promotion]&&!read){store.RemovePromotion(user,promotion);return true;}
         return route switch
         {
+            ["variants"] when !read => new {id=store.SaveVariant(user,Input<VariantInput>())},
+            ["warranties"] when read => store.Warranties(user),
+            ["debt-reminders"] when read => store.DebtReminders(user),
+            ["dashboard"] when read => store.Dashboard(user),
+            ["report-columns"] when read && RequireUser().Manager => Shop.ReportColumns,
+            ["custom-report"] => store.CustomReport(user,Input<ReportRequest>()),
+            ["invoices"] when read => store.Invoices(user,Number("number")),
+            ["invoices",var receipt] when read => new {invoice=store.GetInvoice(user,receipt)},
+            ["invoices"] => store.IssueInvoice(user,Input<InvoiceRequest>()),
+            ["serials",var product] when read => store.Serials(user,product),
             ["products"] when read => store.Catalog(user),
             ["products"] => new { id = store.SaveProduct(user,Input<Product>()) },
             ["products","batch"] =>new {count=store.SaveProducts(user,Input<Product[]>())},
@@ -123,7 +137,7 @@ public sealed class DesktopSession(IStore store, TimeProvider? time = null)
             ["movements"] => store.Movements(user,query.GetValueOrDefault("product"),Offset()),
             ["orders"] when read => store.Orders(user,Offset()),
             ["orders"] => new { number=store.OrderStock(user,Input<Order>()) },
-            ["orders",var order,var flag] when bool.TryParse(flag,out var receive) => store.FinishOrder(user,order,receive),
+            ["orders",var order,var flag] when bool.TryParse(flag,out var receive) => store.FinishOrder(user,order,receive,read?null:Input<Receiving>()),
             ["shifts"] => store.Shifts(user),
             ["shifts","open"] => new { id=store.StartShift(user,Input<Count>().Amount) },
             ["shifts","close"] => store.CloseShift(user,Input<CloseCount>()),
@@ -133,6 +147,7 @@ public sealed class DesktopSession(IStore store, TimeProvider? time = null)
         SaleQuote Quote(QuoteRequest q)=>store.Quote(user,q.Items,q.Discount,q.Percent,q.Offers);
     }
 
+    public byte[] CustomExcel(ReportRequest request)=>Workbook.Export(store.CustomReport(RequireUser().Id,request));
     public byte[] Excel(string period) => Workbook.Export(store.Overview(RequireUser().Id,period),period);
 }
 

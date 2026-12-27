@@ -1,4 +1,4 @@
-# Narin POS Desktop 3.1 · register guide
+# Narin POS Desktop 3.1.1 · register guide
 
 ## Set up the shop
 
@@ -77,6 +77,42 @@ In Reports select a day, month or year. On Windows enter YYYY-MM-DD, YYYY-MM or 
 - Close each shift after counting cash. Expected cash is opening cash plus cash sales, minus cash refunds and drawer expenses. The difference is counted cash minus expected cash. Compare each shift with the day report and terminal receipts. Resolve unexplained differences before handing over the drawer. The owner can review Audit for operator actions.
 
 Create a verified backup after closing. Use the installation guide for external backup and recovery instructions.
+
+## Serial numbers
+
+The owner can turn on **Business settings → Serial number tracking**. Leave it off for stores that do not use serials. Each product starts with ordinary quantity tracking.
+
+1. In **Inventory**, save a stock item sold by the unit, select it and choose **Serial numbers**. Services and products sold by weight are ineligible.
+2. Choose **Enable tracking**. Enter or scan one serial per line for all units on hand. Use an empty list for zero stock. The register trims spaces and converts letters to uppercase. Each serial must be unique within that product.
+3. Enter new numbers when receiving a purchase order. Use **Add units** or **Remove units** for adjustments without an order. Numeric stock edits, imports and stocktaking cannot change tracked quantities independently.
+4. At payment enter one serial for each unit sold. The receipt lists them. When refunding a tracked sale, enter the serials being returned against that receipt. If tracking started after the sale, enter the returned items’ serials so they can join tracked stock.
+5. To stop tracking, use **Disable tracking** under that product’s **Serial numbers**. Confirm removal of current in-stock assignments. The quantity and past receipt history stay intact. Disable each tracked product before switching off the store feature.
+
+## Dashboard, invoices and custom reports
+
+Owners and managers can open **Dashboard** for today's totals, the last seven days and current stock and account balances. Refresh to include later activity.
+
+In **Receipts**, open a completed sale without refunds and select **Invoice**. Check the buyer, add a due date or note if needed and choose **Issue invoice**. An attached customer account supplies the buyer name. The invoice number and terms are fixed when issued. Use **Invoices** to find and print copies. Creating an invoice leaves stock, sales and balances unchanged. **Paid at sale** and **Credit at sale** describe the original sale. For later repayments or returns, check the customer statement and receipts.
+
+In **Custom reports**, choose an inclusive date range and the figures you want. Select **Run report**, then **Export Excel** for daily figures and totals. Days without activity are omitted. Sales counts transactions. The other columns use IQD.
+
+## Product variants
+
+In **Business settings**, turn on **Product variants**. Owners and managers will see the menu. Use **New variant** to create a stock item with its own barcode, price, cost and opening quantity. Reuse a product group such as “Cotton shirt” with different options such as “Blue / Medium” and “Blue / Large”.
+
+Use **Link product** to group existing stock without adding units. **Edit variant** changes the group or option. **Edit product** changes prices and other product details. **Unlink** keeps the product and its stock. Turning off the feature hides the grouping tools. All items remain available for sale by barcode.
+
+## Warranty tracking
+
+Turn on **Warranty tracking** in **Business settings**. In the new menu, choose **Product warranties**, select an item and enter the number of months. New sales automatically record the end date on the receipt. Use 0 to stop issuing warranties for that product. For an earlier sale, open **Receipts → Add warranty**. Coverage starts on the original sale date.
+
+Search by customer, product, barcode, receipt or serial number. **Expiring soon** covers the last 30 days including the end date. A return removes coverage for that serial or reduces the covered quantity for ordinary items. Turning the feature off hides the menu and stops new coverage. Issued warranties stay on receipts.
+
+## Debt reminders
+
+When customer accounts and **Debt reminders** are on, managers can see unpaid credit sales. The menu count includes overdue entries and those due today. Select **Reminder date** to change when an item is flagged. The default is the invoice due date, or 30 days after the sale if there is no invoice due date. Setting a reminder leaves invoice terms unchanged.
+
+**Record repayment** applies to the customer account. The list deducts credit refunds from their original sales and applies account payments to the oldest remaining credit sales first. Cleared balances disappear. Reminders appear inside the app only. No messages are sent to customers.
 
 ## Trial example
 

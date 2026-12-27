@@ -1,10 +1,10 @@
-# Narin POS Desktop 3.1 · offline pilot
+# Narin POS Desktop 3.1.1 · offline pilot
 
 **Windows** — take only `publish/Narin-Setup.exe` to the target computer. Setup selects x86, x64 or ARM64. The native WPF application includes the Microsoft .NET 10 runtime and SQLite. It runs offline without a browser, WebView2 or a local web server. The installer is unsigned. Test native installation, cashier workflows and devices before live use.
 
 **This Ubuntu PC** — open Narin POS Desktop in the application menu or run `./start.sh`. The personal application lives in `~/.local/lib/narin-pos`. Store data stays separate in `~/.local/share/NarinPOS`. No Linux distribution archive is generated.
 
-Make a verified backup before upgrading. Close previous versions first. Only use one register per store folder. Database schemas 1 through 7 upgrade to schema 8 after a verified snapshot. Schema 8 adds independent business feature settings and inventory defaults.
+Make a verified backup before upgrading. Close previous versions first. Only use one register per store folder. Database schemas 1 through 9 upgrade to schema 10 after a verified snapshot. Schema 10 adds warranties, product variants and debt reminders. Rebuild the installer from this source before deploying to other computers.
 
 Read [installation and recovery](docs/Installation.md) and the [operator guide](docs/User-guide.md). F2 selects search, F4 opens payment and F11 toggles full screen.
 
@@ -12,6 +12,9 @@ Read [installation and recovery](docs/Installation.md) and the [operator guide](
 
 - Checkout supports keyboard-mode USB and Bluetooth scanners, search, pieces and kilograms, fixed IQD discounts, mixed tender recording, partial returns and printed receipt copies. The Windows register also supports continuous webcam scanning, direct quantity editing and a logo with a tabular receipt. Card authorization and refunds happen separately at your terminal.
 - Manage suppliers, categories, brands, purchase orders, adjustments and movement history. Each product has one expiry date. Separate different expiry batches into distinct barcodes.
+- Enable serial number tracking in Business settings, then enroll individual stock items in Inventory. Track purchases, sales and returns by serial number.
+- Owners can enable Warranty tracking and Product variants independently in Business settings. Managers can group products by size, color or other options, set automatic warranty terms and look up coverage by serial or receipt. Debt reminders use existing customer accounts.
+- Managers can open Dashboard for today's figures, issue a printable invoice from a completed receipt and choose date ranges and columns in Custom reports for an Excel export.
 - Review cash shifts, expenses, period sales, gross profit, best sellers and current inventory value. Export six Excel sheets or a printable PDF.
 - Owner, manager and cashier roles have permission checks in C#. Generate the owner recovery code in Team before relying on it. Database and backup files are unencrypted. Restrict local access and protect storage.
 - Use English, Sorani Kurdish or Arabic. Catalog data remains as entered. Workbook headings and some technical diagnostics and audit descriptions use English.

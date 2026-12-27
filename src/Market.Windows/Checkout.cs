@@ -20,7 +20,7 @@ internal sealed partial class Register
     string? activeHeld;
     string heldLabel="";
     void FocusSearch(){search?.Focus();search?.SelectAll();}
-    static bool Matches(Product p,string term)=>string.Join(" ",p.Name,p.Brand,p.Barcode,p.Category)
+    static bool Matches(Product p,string term)=>string.Join(" ",p.DisplayName,p.Family,p.Brand,p.Barcode,p.Category)
         .Contains(term.Trim(),StringComparison.OrdinalIgnoreCase);
     string StockTag(Product p)
     {
@@ -46,9 +46,9 @@ internal sealed partial class Register
         {
             var term=input.Text;
             shelf.ItemsSource=catalog.Where(p=>Matches(p,term)&&(category.SelectedIndex<=0||p.Category==categories[category.SelectedIndex-1]))
-                .Select(p=>Line(p,p.Name,Cash(p.Price),p.TrackStock?Qty(p.Stock,p.Weighted,p.UnitLabel):T("Service"),StockTag(p))).ToList();
+                .Select(p=>Line(p,p.DisplayName,Cash(p.Price),p.TrackStock?Qty(p.Stock,p.Weighted,p.UnitLabel):T("Service"),StockTag(p))).ToList();
         }
-        Entry BasketRow(BasketLine line)=>Line(line,line.Product.Name,Units(line.Count,line.Product.Weighted),
+        Entry BasketRow(BasketLine line)=>Line(line,line.Product.DisplayName,Units(line.Count,line.Product.Weighted),
             Cash(line.Value),line.Product.Weighted?T("kg"):line.Product.UnitLabel);
         void RefreshTotal()=>total.Text=T("Total")+"    "+Cash(cart.Sum(x=>x.Value));
         void RefreshCart()
@@ -81,7 +81,7 @@ internal sealed partial class Register
             if(delta>0&&p.Weighted)
             {
                 var kg=Input(count==0?"":Units(count,true));
-                if(!Form(p.Name,Field("Weight (kg)",kg),()=>{
+                if(!Form(p.DisplayName,Field("Weight (kg)",kg),()=>{
                     count=Quantity(kg,true);
                     if(count<1||count>p.Stock)throw new StoreError("No more units available.");
                 },"Set weight",focus:kg))return false;
@@ -182,7 +182,7 @@ internal sealed partial class Register
             input.Clear();category.SelectedIndex=0;
             if(!Adjust(product,1))return T("Cancelled");
             var line=cart.Single(x=>x.Product.Id==product.Id);
-            return T("Added")+" · "+product.Name+" · "+Qty(line.Count,product.Weighted);
+            return T("Added")+" · "+product.DisplayName+" · "+Qty(line.Count,product.Weighted);
         }
         input.TextChanged+=(_,_)=>Filter();
         category.SelectionChanged+=(_,_)=>Filter();
@@ -274,16 +274,22 @@ internal sealed partial class Register
         var body=Stack(Box(Stack(due,savings),Pale),offer,Split(Field("Discount (IQD)",discount),Field("Discount (%)",percent)),
             customerFields,Field("Card (IQD)",card),
             Field("Cash received (IQD)",cash),change,Field("Printer",mode),auto);
+        var tracking=store.Catalog(Id).Where(p=>p.Serialized).Select(p=>p.Id).ToHashSet();
+        var serials=cart.Where(x=>tracking.Contains(x.Product.Id)).ToDictionary(x=>x.Product.Id!,x=>SerialBox());
+        foreach(var line in cart.Where(x=>serials.ContainsKey(x.Product.Id!)))
+            body.Children.Add(Field(line.Product.DisplayName+" × "+line.Count+" · "+T("One serial per line"),serials[line.Product.Id!]));
         var operatorId=Id;
         if(!store.Shifts(operatorId).Any(x=>x.Employee==operatorId&&x.Closed==null))
             body.Children.Add(Text(T("This payment opens a shift with zero starting cash."),13,Muted));
         if(!Form("Payment",body,()=>{
-            var items=saleItems;
+            var items=saleItems.Select(x=>serials.TryGetValue(x.Id,out var field)?x with {Serials=ReadCodes(field)}:x).ToArray();
             var request=new Payment(Guid.NewGuid(),items,Money(cash),null,
                 RegisterInput.OptionalMoney(discount.Text),RegisterInput.OptionalMoney(card.Text),activeHeld,
                 customer.SelectedIndex>0?customers[customer.SelectedIndex-1].Id:null,RegisterInput.OptionalMoney(credit.Text),
                 string.IsNullOrWhiteSpace(percent.Text)?0:Quantity(percent,false),offer.IsChecked==true,displayed?.Total);
-            if(pending==null||!pending.Items.SequenceEqual(items)||pending with {Id=request.Id,Items=request.Items}!=request) pending=request;
+            if(pending==null||!pending.Items.Zip(items).All(pair=>(pair.First.Serials??[]).SequenceEqual(pair.Second.Serials??[]))||
+                !pending.Items.Select(i=>i with {Serials=null}).SequenceEqual(saleItems)||
+                pending with {Id=request.Id,Items=request.Items}!=request) pending=request;
             receipt=store.Pay(Id,pending);
             pending=null;
             cart.Clear();
@@ -320,6 +326,13 @@ internal sealed partial class Register
         var preview=new StackPanel{Width=300,Background=Brushes.White,HorizontalAlignment=HorizontalAlignment.Center};
         foreach(var section in ReceiptSections(receipt,300))preview.Children.Add(section);
         var panel=Stack(preview,Btn("Print receipt",Print,true));
+        if(receipt.Original==null&&User.Manager)
+            panel.Children.Add(Btn("Invoice",()=>OpenInvoice(receipt)));
+        if(business.WarrantyTracking&&receipt.Original==null&&User.Manager&&receipt.Items!.Any(i=>i.Quantity>i.Returned&&i.WarrantyUntil==null))
+            panel.Children.Add(Btn("Add warranty",()=>{
+                var previewWindow=Front;
+                if(AddWarranty(receipt)){previewWindow.Close();ShowReceipt(store.Details(Id,receipt.Id),false);}
+            }));
         if(receipt.Original==null&&User.Manager&&receipt.Items!.Any(i=>i.Quantity>i.Returned))
             panel.Children.Add(Btn("Return items",()=>{Front.Close();Refund(receipt);}));
         Form("Receipt",panel);
@@ -328,7 +341,16 @@ internal sealed partial class Register
     {
         var body=Stack(Text(T("Returned items go back into stock.")));
         var rows=r.Items!.Where(x=>x.Quantity>x.Returned).Select(x=>(sold:x,field:Input("0"))).ToList();
-        foreach(var (sold,field) in rows)body.Children.Add(Field(sold.Name+"  ·  "+Qty(sold.Quantity-sold.Returned,sold.Weighted)+" "+T("available"),field));
+        var tracking=store.Catalog(Id).Where(p=>p.Serialized).Select(p=>p.Id).ToHashSet();
+        var serials=new Dictionary<string,TextBox>();
+        foreach(var (sold,field) in rows)
+        {
+            body.Children.Add(Field(sold.Name+"  ·  "+Qty(sold.Quantity-sold.Returned,sold.Weighted)+" "+T("available"),field));
+            if(sold.Serials==null&&!tracking.Contains(sold.Id))continue;
+            if(sold.ReturnableSerials is {Length:>0})body.Children.Add(Text(string.Join(", ",sold.ReturnableSerials),13,Green));
+            serials[sold.Id]=SerialBox();
+            body.Children.Add(Field("One serial per line",serials[sold.Id]));
+        }
         Receipt? refund=null;
         var reference=Guid.NewGuid();
         if(!Form("Return items",body,()=>{
@@ -338,7 +360,7 @@ internal sealed partial class Register
                 int q=Quantity(field,x.Weighted);
                 if(q==0)continue;
                 if(q>x.Quantity-x.Returned)throw new StoreError("Refund exceeds the remaining quantity on the receipt.");
-                items.Add(new(x.Id,q,x.Price));
+                items.Add(new(x.Id,q,x.Price,serials.TryGetValue(x.Id,out var codes)?ReadCodes(codes):null));
                 net+=(long)((decimal)x.Net*(x.Returned+q)/x.Quantity)-x.Refunded;
             }
             if(items.Count==0)throw new StoreError("Select at least one item.");

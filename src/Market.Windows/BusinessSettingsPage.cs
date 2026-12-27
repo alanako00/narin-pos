@@ -16,6 +16,13 @@ internal sealed partial class Register
         var defaultTrackStock=Tick("Track inventory by default for new products",current.DefaultTrackStock);
         var heldSales=Tick("Hold and resume sales",current.HeldSales);
         var barcodeLabels=Tick("Barcode label printing",current.BarcodeLabels);
+        var serialTracking=Tick("Serial number tracking",current.SerialTracking);
+        var warranty=Tick("Warranty tracking",current.WarrantyTracking);
+        var variants=Tick("Product variants",current.ProductVariants);
+        var reminders=Tick("Debt reminders",current.DebtReminders);
+        reminders.IsEnabled=current.Customers;
+        customers.Checked+=(_,_)=>reminders.IsEnabled=true;
+        customers.Unchecked+=(_,_)=>reminders.IsEnabled=false;
         var productImages=Tick("Product images",current.ProductImages);
         byte[]? logo=current.Logo;
         var image=new Image{Width=150,Height=150,Stretch=Stretch.Uniform};
@@ -25,12 +32,13 @@ internal sealed partial class Register
         var form=Stack(Field("Business name",name),Field("Business description (optional)",description),
             Row(Btn("Choose logo",()=>{var chosen=ChoosePhoto();if(chosen!=null){logo=chosen;Refresh();}}),
                 Btn("Default logo",()=>{logo=null;Refresh();})),
-            Text(T("Enabled features"),18,Ink,true),expiry,purchases,customers,promotions,stocktake,heldSales,barcodeLabels,productImages,
+            Text(T("Enabled features"),18,Ink,true),expiry,purchases,customers,reminders,promotions,stocktake,heldSales,barcodeLabels,productImages,serialTracking,warranty,variants,
             Text(T("Product defaults"),18,Ink,true),defaultTrackStock,
             Btn("Save",()=>{
                 store.SetBusinessSettings(Id,new(name.Text,description.Text,expiry.IsChecked==true,
                     purchases.IsChecked==true,customers.IsChecked==true,promotions.IsChecked==true,stocktake.IsChecked==true,logo,
-                    defaultTrackStock.IsChecked==true,heldSales.IsChecked==true,barcodeLabels.IsChecked==true,productImages.IsChecked==true));
+                    defaultTrackStock.IsChecked==true,heldSales.IsChecked==true,barcodeLabels.IsChecked==true,productImages.IsChecked==true,serialTracking.IsChecked==true,
+                    warranty.IsChecked==true,variants.IsChecked==true,reminders.IsChecked==true));
                 Navigate("Business settings");
             },true));
         return Box(Split(Scroll(form),Box(Stack(image,preview),Pale),1.3));

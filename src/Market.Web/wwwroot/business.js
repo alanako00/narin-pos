@@ -2,7 +2,7 @@ import {$,state as s,t,esc,btn,field,num,select,tick,dialog,table,toolbar,api,mo
 import {receiptLogo} from './batch.js';
 
 let logo=null;
-const flags=[['expiryAlerts','Expiry alerts'],['purchasing','Purchasing'],['customers','Customer accounts and credit'],['promotions','Promotions'],['stocktaking','Stocktaking'],['heldSales','Hold and resume sales'],['barcodeLabels','Barcode label printing'],['productImages','Product images']];
+const flags=[['expiryAlerts','Expiry alerts'],['purchasing','Purchasing'],['customers','Customer accounts and credit'],['promotions','Promotions'],['stocktaking','Stocktaking'],['heldSales','Hold and resume sales'],['barcodeLabels','Barcode label printing'],['productImages','Product images'],['serialTracking','Serial number tracking'],['warrantyTracking','Warranty tracking'],['productVariants','Product variants'],['debtReminders','Debt reminders']];
 export function businessPage(){
   const b=s.business;logo=b.logo;
   $('#view').innerHTML=`<div class="panel"><form id="businessSettings">
@@ -14,6 +14,8 @@ export function businessPage(){
     <h3>${t('Product defaults')}</h3>${tick('defaultTrackStock','Track inventory by default for new products',b.defaultTrackStock)}
     <div class="error"></div><button class="primary">${t('Save')}</button></form></div>`;
   const form=$('#businessSettings');
+  function linkReminders(){form.elements.debtReminders.disabled=!form.elements.customers.checked;}
+  linkReminders();form.elements.customers.onchange=linkReminders;
   function preview(){$('#businessPreview').innerHTML=`<img width="100" alt="" src="${receiptLogo(logo)}"><h2>${esc(form.elements.name.value)}</h2>`;}
   form.elements.name.oninput=preview;
   form.elements.logo.onchange=()=>{const file=form.elements.logo.files[0];if(!file)return;
@@ -49,7 +51,10 @@ export async function businessAction(cmd,key){
       btn('businessRepayment:'+key,'Record repayment','primary'));return false;
   }
   if(cmd==='businessRepayment'){
-    dialog('Record repayment',num('Cash','cash',0)+num('Card','card',0),'businessRepayment','Record repayment');
+    const customer=(await api('customers')).find(c=>c.id===key);
+    if(!customer)throw Error('Customer not found.');
+    dialog('Record repayment',`<strong>${esc(customer.name)} · ${money(customer.balance)}</strong>`+
+      num('Cash','cash',0,0,customer.balance)+num('Card','card',0,0,customer.balance),'businessRepayment','Record repayment');
     $('#businessRepayment').dataset.customer=key;$('#businessRepayment').dataset.reference=id();return false;
   }
   if(cmd==='businessOffer'){
@@ -63,7 +68,7 @@ export async function businessAction(cmd,key){
 }
 export async function businessSubmit(form,d){
   switch(form.id){
-    case 'businessSettings':await api('business-settings',{name:d.name,type:d.type,logo,defaultTrackStock:!!d.defaultTrackStock,...Object.fromEntries(flags.map(([key])=>[key,!!d[key]]))});break;
+    case 'businessSettings':await api('business-settings',{name:d.name,type:d.type,logo,defaultTrackStock:!!d.defaultTrackStock,...Object.fromEntries(flags.map(([key])=>[key,form.elements[key].checked]))});break;
     case 'businessCustomer':await api('customers',{id:form.dataset.customer||null,name:d.name,phone:d.phone});break;
     case 'businessRepayment':await api('customer-repayment',{customer:form.dataset.customer,reference:form.dataset.reference,cash:+d.cash,card:+d.card});break;
     case 'businessOffer':await api('promotions',{product:d.product,percent:+d.percent,starts:d.starts,ends:d.ends});break;

@@ -9,6 +9,8 @@ import {batchAction,batchSubmit,receiptDesign} from './batch.js';
 import {receiptLogo} from './batch.js';
 import {businessPage,customersPage,promotionsPage,businessAction,businessSubmit} from './business.js';
 
+import {insightPage,insightAction,insightSubmit} from './insights.js';
+import {storeFeaturePage,storeFeatureAction,storeFeatureSubmit} from './store-features.js';
 const initial=JSON.stringify(s);
 window.addEventListener('narin-signout',()=>{
   modal.close();$('#toast').hidden=true;setCart(false);
@@ -41,18 +43,24 @@ function navigation(){
   const pages=['Checkout','Receipts','Shifts'];
   if(s.business?.customers!==false)pages.push('Customers');
   if(u.manager){
-    pages.push('Inventory','Movements');
+    pages.splice(1,0,'Dashboard');
+    if(s.business.customers&&s.business.debtReminders)pages.push('Debt reminders');
+    pages.push('Invoices','Inventory');
+    if(s.business.productVariants)pages.push('Product variants');
+    if(s.business.warrantyTracking)pages.push('Warranty tracking');
+    pages.push('Movements');
     if(s.business?.purchasing!==false)pages.push('Orders','Suppliers');
     if(s.business?.promotions!==false)pages.push('Promotions');
-    pages.push('Reports');
+    pages.push('Reports','Custom reports');
   }
   if(u.owner)pages.push('Business settings','Team','Audit','Backups','Receipt customization');
   if(!pages.includes(s.page))s.page='Checkout';
   const count=warnings();
-  const icons={Shifts:'cash',Movements:'arrow',Orders:'basket',Audit:'shield'};
+  const due=s.debts.filter(x=>x.status!=='Upcoming').length;
+  const icons={'Debt reminders':'cash','Product variants':'Inventory','Warranty tracking':'shield',Dashboard:'Reports',Invoices:'Receipts','Custom reports':'Reports',Shifts:'cash',Movements:'arrow',Orders:'basket',Audit:'shield'};
   app.innerHTML=`<div class="layout">
   <aside>${brand()}<div class="store">${icon('store')}<strong>${esc(s.store)}</strong>${s.business?.type?`<small>${esc(s.business.type)}</small>`:''}</div>
-  <nav>${pages.map(name=>btn('page:'+name,icon(icons[name]||name)+t(name)+(name==='Inventory'&&count?`<b>${count}</b>`:''),s.page===name?'active':'')).join('')}</nav>
+  <nav>${pages.map(name=>btn('page:'+name,icon(icons[name]||name)+t(name)+(name==='Inventory'&&count?`<b>${count}</b>`:name==='Debt reminders'&&due?`<b>${due}</b>`:''),s.page===name?'active':'')).join('')}</nav>
   <footer>${btn('password',esc(u.name[0].toUpperCase()),'avatar',`title="${t('Change password')}"`)}<div><strong>${esc(u.name)}</strong><small>${t(role(u))}</small></div>${tool('logout','logout','Sign out')}</footer>
   </aside>
   <main class="workspace">
@@ -68,6 +76,7 @@ async function refresh(){
   if(!s.user){s.cart=[];return auth();}
   const soon=new Date(s.today+'T12:00:00Z');soon.setUTCDate(soon.getUTCDate()+7);s.soon=soon.toISOString().slice(0,10);
   [s.products,s.shifts,s.receiptSettings]=await Promise.all([api('products'),api('shifts'),api('receipt-settings')]);
+  s.debts=s.user.manager&&s.business.customers&&s.business.debtReminders?await api('debt-reminders'):[];
   s.active=s.shifts.find(x=>!x.closed&&x.employee===s.user.id);
   navigation();
   switch(s.page){
@@ -76,6 +85,8 @@ async function refresh(){
       $('#view').innerHTML=toolbar('Recent transactions',`<form id="find"><input type="number" min="1" name="number" placeholder="${t('Receipt number')}" aria-label="${t('Receipt number')}"><button class="secondary">${t('Find')}</button></form>`)+
         `<div id="records"></div><p>${t('Search by receipt number to find older sales.')}</p>`;
       await history();break;
+    case 'Debt reminders':case 'Product variants':case 'Warranty tracking':await storeFeaturePage();break;
+    case 'Dashboard':case 'Invoices':case 'Custom reports':await insightPage();break;
     case 'Reports':await reports();break;
     case 'Inventory':case 'Orders':case 'Movements':case 'Suppliers':await inventoryPage();break;
     case 'Receipt customization':await receiptDesign();break;
@@ -88,8 +99,10 @@ async function refresh(){
 function searchResults(){if(s.page==='Checkout')grid();else inventory();}
 async function action(b){
   const [cmd,key,arg]=b.dataset.do.split(':');
+  if(cmd.startsWith('insight'))return insightAction(cmd,key);
   if(cmd.startsWith('batch'))return batchAction(cmd,key);
   let update=false;
+  if(cmd.startsWith('feature')){if(await storeFeatureAction(cmd,key)){modal.close();await refresh();}return;}
   if(cmd.startsWith('business')){if(await businessAction(cmd,key)){modal.close();await refresh();}return;}
   switch(cmd){
     case 'page':case 'movements':
@@ -105,7 +118,7 @@ async function action(b){
     case 'excel':case 'detail':case 'nextRows':case 'pdf':case 'expense':return reportAction(cmd,key);
     case 'add':case 'down':case 'charge':case 'category':case 'clear':case 'print':case 'refund':case 'receipt':
       return registerAction(cmd,key);
-    case 'product':case 'filter':case 'supplier':case 'rename':case 'newOrder':case 'addLine':
+    case 'serials':case 'product':case 'filter':case 'supplier':case 'rename':case 'newOrder':case 'addLine':
     case 'removeLine':case 'order':case 'receive':case 'cancelOrder':update=await inventoryAction(cmd,key,b);break;
     default:update=await adminAction(cmd,key,arg);
   }
@@ -121,7 +134,9 @@ async function submit(form){
     case 'charge':case 'refund':case 'weight':case 'find':
       if(await registerSubmit(form,d))await refresh();
       return;
-    case 'purchase':case 'product':case 'supplier':case 'rename':update=await inventorySubmit(form,d);break;
+    case 'variantForm':case 'warrantyForm':case 'reminderForm':update=await storeFeatureSubmit(form,d);break;
+    case 'issueInvoice':case 'findInvoice':case 'customReport':return insightSubmit(form,d);
+    case 'serialChange':case 'purchase':case 'product':case 'supplier':case 'rename':update=await inventorySubmit(form,d);break;
     case 'expense':update=await saveExpense(d);break;
     case 'bulkPriceBatch':case 'stocktakeBatch':case 'catalogImport':case 'receiptDesign':update=await batchSubmit(form,d);break;
     case 'businessSettings':case 'businessCustomer':case 'businessRepayment':case 'businessOffer':update=await businessSubmit(form,d);break;

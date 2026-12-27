@@ -47,7 +47,19 @@ catch (System.Net.Sockets.SocketException)
     Environment.ExitCode = 1;
     return;
 }
-IStore shop = new Shop(Path.GetFullPath(folder));
+folder=Path.GetFullPath(folder);
+if(OperatingSystem.IsWindows()) Directory.CreateDirectory(folder);
+else Directory.CreateDirectory(folder,UnixFileMode.UserRead|UnixFileMode.UserWrite|UnixFileMode.UserExecute);
+FileStream lease;
+try { lease=File.Open(Path.Combine(folder,"register.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None); }
+catch(IOException)
+{
+    Console.Error.WriteLine("Cannot lock the store. Close other registers and check folder access.");
+    Environment.ExitCode=1;
+    return;
+}
+using var registerLock=lease;
+IStore shop = new Shop(folder);
 var sessions = new ConcurrentDictionary<string, (string User, int Epoch, DateTime Expires)>();
 var app = builder.Build();
 app.Use(async (ctx, next) =>
@@ -56,6 +68,8 @@ app.Use(async (ctx, next) =>
     var res = ctx.Response;
     res.Headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
     res.Headers["X-Content-Type-Options"] = "nosniff";
+    res.Headers["Referrer-Policy"]="no-referrer";
+    res.Headers["Cross-Origin-Resource-Policy"]="same-origin";
     res.Headers.CacheControl = "no-store";
     if (req.Host.Value != host || (req.Method != "GET" && (req.Headers["X-Narin"] != "1" ||
         (req.Headers.ContainsKey("Origin") && req.Headers.Origin != url))))
@@ -75,7 +89,7 @@ app.Use(async (ctx, next) =>
             }
             catch (UnauthorizedAccessException) { sessions.TryRemove(session, out _); }
         }
-        if(ctx.Items.ContainsKey("user")&&req.Method=="POST"&&req.Path.Value is "/api/products/import-preview" or "/api/products/batch" or "/api/products/stocktake" or "/api/products/prices" or "/api/receipt-settings" or "/api/business-settings")
+        if(req.Method=="POST" && (req.Path.Value is "/api/serials" or "/api/products/import-preview" or "/api/products/batch" or "/api/products/stocktake" or "/api/products/prices" or "/api/receipt-settings" or "/api/business-settings") && ctx.Items["user"] is string manager && shop.Me(manager).Manager)
         {
             var size=ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
             if(size!=null&&!size.IsReadOnly)size.MaxRequestBodySize=30_000_000;
@@ -91,6 +105,11 @@ app.Use(async (ctx, next) =>
     {
         res.StatusCode = 400;
         await res.WriteAsJsonAsync(new { error = ex.Message });
+    }
+    catch (Exception ex) when (ex is OverflowException or InvalidDataException or System.Xml.XmlException && !res.HasStarted)
+    {
+        res.StatusCode=400;
+        await res.WriteAsJsonAsync(new { error="Check amounts and file format." });
     }
     catch (SqliteException ex) when (ex.SqliteExtendedErrorCode == 2067)
     {
@@ -155,6 +174,23 @@ app.MapPost("/api/logout", (HttpContext ctx) =>
     if (ctx.Items["user"] is string id) shop.SignOut(id);
     return Results.Ok();
 });
+app.MapPost("/api/variants",(HttpContext ctx,VariantInput input)=>new {id=shop.SaveVariant(User(ctx),input)});
+app.MapPost("/api/variants/{product}/unlink",(HttpContext ctx,string product)=>{shop.UnlinkVariant(User(ctx),product);return Results.Ok(true);});
+app.MapGet("/api/warranties",(HttpContext ctx)=>shop.Warranties(User(ctx)));
+app.MapPost("/api/warranties",(HttpContext ctx,WarrantyInput input)=>{shop.SaveWarranty(User(ctx),input);return Results.Ok(true);});
+app.MapGet("/api/debt-reminders",(HttpContext ctx)=>shop.DebtReminders(User(ctx)));
+app.MapPost("/api/debt-reminders",(HttpContext ctx,ReminderInput input)=>{shop.SetReminder(User(ctx),input);return Results.Ok(true);});
+app.MapGet("/api/dashboard",(HttpContext ctx)=>shop.Dashboard(User(ctx)));
+app.MapGet("/api/report-columns",(HttpContext ctx)=>shop.Me(User(ctx)).Manager?Shop.ReportColumns:throw new UnauthorizedAccessException());
+app.MapPost("/api/custom-report",(HttpContext ctx,ReportRequest input)=>shop.CustomReport(User(ctx),input));
+app.MapPost("/api/custom-excel",(HttpContext ctx,ReportRequest input)=>Results.File(
+    Workbook.Export(shop.CustomReport(User(ctx),input)),
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","Narin-report.xlsx"));
+app.MapGet("/api/invoices",(HttpContext ctx,long? number)=>shop.Invoices(User(ctx),number));
+app.MapGet("/api/invoices/{receipt}",(HttpContext ctx,string receipt)=>new { invoice=shop.GetInvoice(User(ctx),receipt) });
+app.MapPost("/api/invoices",(HttpContext ctx,InvoiceRequest input)=>shop.IssueInvoice(User(ctx),input));
+app.MapGet("/api/serials/{product}",(HttpContext ctx,string product)=>shop.Serials(User(ctx),product));
+app.MapPost("/api/serials",(HttpContext ctx,SerialChange input)=>{shop.ChangeSerials(User(ctx),input);return Results.Ok(true);});
 app.MapGet("/api/products", (HttpContext ctx) => shop.Catalog(User(ctx)));
 app.MapPost("/api/products", (HttpContext ctx, Product p) => new { id = shop.SaveProduct(User(ctx), p) });
 app.MapPost("/api/products/batch",(HttpContext ctx,Product[] products)=>new {count=shop.SaveProducts(User(ctx),products)});
@@ -204,7 +240,7 @@ app.MapGet("/api/movements", (HttpContext ctx, string? product, int? offset) => 
 app.MapPost("/api/rename", (HttpContext ctx, Rename input) => new { changed = shop.RenameGroup(User(ctx), input) });
 app.MapGet("/api/orders", (HttpContext ctx, int? offset) => shop.Orders(User(ctx), offset ?? 0));
 app.MapPost("/api/orders", (HttpContext ctx, Order input) => new { number = shop.OrderStock(User(ctx), input) });
-app.MapPost("/api/orders/{id}/{receive:bool}", (HttpContext ctx, string id, bool receive) => shop.FinishOrder(User(ctx), id, receive));
+app.MapPost("/api/orders/{id}/{receive:bool}", (HttpContext ctx, string id, bool receive, Receiving? input) => shop.FinishOrder(User(ctx), id, receive,input));
 app.MapGet("/api/shifts", (HttpContext ctx) => shop.Shifts(User(ctx)));
 app.MapPost("/api/shifts/open", (HttpContext ctx, Count input) => new { id = shop.StartShift(User(ctx), input.Amount) });
 app.MapPost("/api/shifts/close", (HttpContext ctx, CloseCount input) => shop.CloseShift(User(ctx), input));

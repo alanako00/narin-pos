@@ -40,13 +40,29 @@ public sealed partial class Shop
             ?? throw new StoreError("Receipt not found.");
         var items = db.Query("""
             SELECT a.product,a.name,a.barcode,a.quantity,a.price,COALESCE(SUM(b.quantity),0),
-              a.net,p.weighted,COALESCE(SUM(b.net),0),a.unit_label
+              a.net,p.weighted,COALESCE(SUM(b.net),0),a.unit_label,w.expires
             FROM line a JOIN product p ON p.id=a.product
+            LEFT JOIN warranty w ON w.receipt=a.receipt AND w.product=a.product
             LEFT JOIN receipt f ON f.original=a.receipt
             LEFT JOIN line b ON b.receipt=f.id AND b.product=a.product
             WHERE a.receipt=@p0 GROUP BY a.rowid ORDER BY a.rowid
             """, r => new SoldItem(r.GetString(0), r.GetString(1), r.GetString(2), r.GetInt32(3),
-                    r.GetInt64(4), r.GetInt32(5), r.GetInt64(6), r.GetBoolean(7), r.GetInt64(8),r.GetString(9)), id);
+                    r.GetInt64(4), r.GetInt32(5), r.GetInt64(6), r.GetBoolean(7), r.GetInt64(8),r.GetString(9),
+                    WarrantyUntil:r.IsDBNull(10)?null:r.GetString(10)), id);
+        var serials = db.Query("""
+            SELECT l.product,l.code,u.sale=l.receipt FROM line_serial l
+            LEFT JOIN serial_unit u ON u.product=l.product AND u.code=l.code
+            WHERE l.receipt=@p0 ORDER BY l.rowid
+            """, r => (Product:r.GetString(0), Code:r.GetString(1), Available:!r.IsDBNull(2) && r.GetBoolean(2)), id)
+            .ToLookup(x => x.Product);
+        for (int i=0; i<items.Count; i++)
+        {
+            var row = items[i];
+            if(serials.Contains(row.Id)) items[i] = row with {
+                Serials=serials[row.Id].Select(x=>x.Code).ToArray(),
+                ReturnableSerials=serials[row.Id].Where(x=>x.Available).Select(x=>x.Code).ToArray()
+            };
+        }
         return receipt with { Items = items };
     }
 
@@ -56,8 +72,13 @@ public sealed partial class Shop
 
     static Entry PriceLine(SqliteConnection db, Item item, string today)
     {
-        var x = db.Query("SELECT name,barcode,price,cost,weighted,expiry,track_stock,unit_label FROM product WHERE id=@p0",
-            r => (Name: r.GetString(0), Barcode: r.GetString(1), Price: r.GetInt64(2), Cost: r.GetInt64(3),
+        var x = db.Query("""
+            SELECT name,barcode,price,cost,weighted,expiry,track_stock,unit_label,v.choice
+            FROM product p LEFT JOIN variant v ON v.product=p.id AND EXISTS(
+                SELECT 1 FROM business_settings WHERE product_variants=1)
+            WHERE p.id=@p0
+            """,
+            r => (Name: Product.VariantName(r.GetString(0),r.IsDBNull(8)?null:r.GetString(8)), Barcode: r.GetString(1), Price: r.GetInt64(2), Cost: r.GetInt64(3),
             Weighted: r.GetBoolean(4), Expiry: r.IsDBNull(5) ? null : r.GetString(5),TrackStock:r.GetBoolean(6),UnitLabel:r.GetString(7)), item.Id).SingleOrDefault();
         if (x.Name == null) throw new StoreError("Product not found.");
         if (x.Price != item.Price) throw new StoreError("Price changed. Refresh and review the sale.");
@@ -157,8 +178,9 @@ public sealed partial class Shop
             INSERT INTO receipt(id,branch,employee,original,occurred,day,total,cash,request,shift_id,discount,card,customer,credit)
             SELECT @p0,branch,@p1,@p2,@p3,@p4,@p5,@p6,@p7,@p8,@p9,@p10,@p11,@p12 FROM store
             """, id, user, payment.Original, now.ToString("O"), Day(now), total, cash + card+credit, request, shift, quote.Discount+quote.OfferDiscount, card,customer,credit);
-        foreach (var x in lines)
+        for (int i=0; i<lines.Count; i++)
         {
+            var x = lines[i];
             var delta = refund ? x.Quantity : -x.Quantity;
             if (x.TrackStock&&db.Run("""
                 UPDATE product SET stock=stock+@p0,revision=revision+1
@@ -168,8 +190,10 @@ public sealed partial class Shop
                 INSERT INTO line(receipt,product,name,barcode,quantity,price,cost,net,basis,unit_label)
                 VALUES(@p0,@p1,@p2,@p3,@p4,@p5,@p6,@p7,@p8,@p9)
                 """, id, x.Id, x.Name, x.Barcode, x.Quantity, x.Price, x.Cost, x.Net, x.Basis,x.UnitLabel);
+            RecordSerials(db,id,payment.Items[i],original);
             if(x.TrackStock)Move(db, user, x.Id, delta, refund ? "Return" : "Sale", id);
         }
+        if(!refund)IssueWarranties(db,id,Day(now));
         var result = Details(db, id);
         if(credit>0)RecordCredit(db,user,customer!,refund?-credit:credit,refund?"Credit return":"Credit sale",id);
         if(payment.Held!=null)db.Run("DELETE FROM held_sale WHERE id=@p0 AND employee=@p1",payment.Held,user);

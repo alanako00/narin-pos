@@ -12,6 +12,11 @@ public interface IRegister
     Shift CloseShift(string user, CloseCount count);
     bool Spend(string user, Expense cost);
     List<Summary> Report(string user, string period);
+    DashboardData Dashboard(string user);
+    ReportTable CustomReport(string user,ReportRequest input);
+    List<InvoiceHeader> Invoices(string user,long? number=null);
+    Invoice? GetInvoice(string user,string receipt);
+    Invoice IssueInvoice(string user,InvoiceRequest input);
     Overview Overview(string user, string period);
 }
 
@@ -31,11 +36,19 @@ public interface IInventory
     List<Movement> Movements(string user, string? product = null, int offset = 0);
     List<Purchase> Orders(string user, int offset = 0);
     long OrderStock(string user, Order order);
-    bool FinishOrder(string user, string id, bool receive);
+    bool FinishOrder(string user, string id, bool receive,Receiving? input=null);
+    List<SerialUnit> Serials(string user,string product);
+    void ChangeSerials(string user,SerialChange change);
 }
 
 public interface IStore : IInventory, IRegister
 {
+    string SaveVariant(string user,VariantInput input);
+    void UnlinkVariant(string user,string product);
+    List<WarrantyRow> Warranties(string user);
+    void SaveWarranty(string user,WarrantyInput input);
+    List<DebtReminder> DebtReminders(string user);
+    void SetReminder(string user,ReminderInput input);
     BusinessSettings GetBusinessSettings();
     void SetBusinessSettings(string user,BusinessSettings settings);
     ReceiptSettings GetReceiptSettings(string user);

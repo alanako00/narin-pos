@@ -55,11 +55,11 @@ public sealed partial class Shop
         file = Path.Combine(directory, "market.db");
         using var db = Connect(file);
         var version = db.Value<long>("PRAGMA user_version");
-        if (version is < 0 or > 8) throw new StoreError("Unsupported database version.");
+        if (version is < 0 or > 10) throw new StoreError("Unsupported database version.");
         if (version == 0 && db.Value<long>("SELECT COUNT(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'") > 0)
             throw new StoreError("Unrecognized database.");
         if (version > 0) Check(db, false);
-        if (version is 1 or 2 or 3 or 4 or 5 or 6 or 7) Snapshot(db, true, prefix: "before-upgrade", allowUninitialized: true);
+        if (version is > 0 and < 10) Snapshot(db, true, prefix: "before-upgrade", allowUninitialized: true);
         db.Run("PRAGMA journal_mode=WAL");
         if (version < 3) db.Run("PRAGMA foreign_keys=OFF");
         using var tx = db.BeginTransaction();
@@ -89,7 +89,15 @@ public sealed partial class Shop
         if(version<=7)
         {
             ExecuteScript(db,"BusinessCustomization");
-            if (version > 0) Audit(db, null, "Upgrade", $"Schema {version} to 8");
+        }
+        if(version<=8)
+        {
+            ExecuteScript(db,"Tracking");
+        }
+        if(version<=9)
+        {
+            ExecuteScript(db,"StoreFeatures");
+            if (version > 0) Audit(db, null, "Upgrade", $"Schema {version} to 10");
             Check(db, true, allowUninitialized: true);
         }
         tx.Commit();
@@ -143,7 +151,7 @@ public sealed partial class Shop
         var version = db.Value<long>("PRAGMA user_version");
         if (db.Value<string>(full ? "PRAGMA integrity_check" : "PRAGMA quick_check") != "ok" ||
            db.Value<long>("SELECT COUNT(*) FROM pragma_foreign_key_check") != 0 ||
-           version is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8))
+           version is < 1 or > 10)
             throw new StoreError("Database verification failed.");
         if (!full) return;
         // An earlier version could create its schema before initial store setup.
@@ -168,9 +176,36 @@ public sealed partial class Shop
               (SELECT sum(delta) FROM movement m WHERE p.id=m.product),0)
             """) != 0)
             throw new StoreError("Invalid store, owner or stock balance.");
+        if (version >= 9) CheckSerials(db);
+        if(version>=10 && db.Value<long>("""
+            SELECT EXISTS(SELECT 1 FROM warranty w JOIN receipt r ON r.id=w.receipt
+                WHERE r.original IS NOT NULL OR w.expires<r.day OR date(w.expires) IS NOT w.expires)
+            OR EXISTS(SELECT 1 FROM debt_reminder d JOIN receipt r ON r.id=d.receipt
+                WHERE r.original IS NOT NULL OR r.credit<=0 OR d.due<r.day OR date(d.due) IS NOT d.due)
+            """)!=0)throw new StoreError("Invalid warranty or debt reminder.");
+
         var amount = version == 1 ? "quantity*price" : "net";
         if (db.Value<long>($"SELECT count(*) FROM receipt r WHERE total<>COALESCE((SELECT SUM({amount}) FROM line WHERE receipt=r.id),0)") != 0)
             throw new StoreError("Invalid receipt balance.");
+        if(version>=2 && db.Value<long>("""
+            SELECT EXISTS(SELECT 1 FROM receipt f JOIN receipt s ON s.id=f.original
+                WHERE s.original IS NOT NULL)
+            OR EXISTS(SELECT 1 FROM receipt f JOIN line b ON b.receipt=f.id
+                LEFT JOIN line a ON a.receipt=f.original AND a.product=b.product
+                WHERE f.original IS NOT NULL GROUP BY f.original,b.product
+                HAVING a.quantity IS NULL OR SUM(b.quantity)>a.quantity OR SUM(b.net)>a.net OR SUM(b.basis)>a.basis)
+            OR EXISTS(SELECT 1 FROM receipt f JOIN receipt s ON s.id=f.original
+                GROUP BY f.original HAVING SUM(f.total)>s.total OR SUM(f.card)>s.card)
+            """)!=0)throw new StoreError("Invalid refund balance.");
+        if(version>=4 && db.Value<long>("""
+            SELECT EXISTS(SELECT 1 FROM supplier_ledger GROUP BY supplier HAVING SUM(amount)<0)
+            """)!=0)throw new StoreError("Invalid supplier balance.");
+        if(version>=5 && db.Value<long>("""
+            SELECT EXISTS(SELECT 1 FROM receipt WHERE card+credit>total)
+            OR EXISTS(SELECT 1 FROM customer_ledger l LEFT JOIN receipt r ON r.id=l.receipt WHERE
+                (l.receipt IS NULL AND (l.shift_id IS NULL OR l.amount<>-l.cash-l.card)) OR
+                (l.receipt IS NOT NULL AND (l.shift_id IS NOT NULL OR l.cash<>0 OR l.card<>0 OR r.credit=0)))
+            """)!=0)throw new StoreError("Invalid payment or repayment balance.");
         if(version>=5&&(db.Value<long>("""
             SELECT count(*) FROM receipt r WHERE credit>0 AND
               (customer IS NULL OR NOT EXISTS(SELECT 1 FROM customer_ledger l WHERE l.receipt=r.id
@@ -205,9 +240,16 @@ public sealed partial class Shop
             var name = manual ? $"{prefix}-{day}-{Key()}.db" : $"daily-{day}.db";
             var path = Path.Combine(dir, name);
             if (!manual && lastBackupDay == day && File.Exists(path)) return path;
-            Directory.CreateDirectory(dir);
+            if (OperatingSystem.IsWindows()) Directory.CreateDirectory(dir);
+            else Directory.CreateDirectory(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             if (!File.Exists(path)) CopyVerified(db, path, allowUninitialized);
-            else { using var old = Connect(path, true); Check(old, true, allowUninitialized); }
+            else
+            {
+                using var old = Connect(path, true);
+                Check(old, true, allowUninitialized);
+                if(old.Value<string>("SELECT branch FROM store")!=db.Value<string>("SELECT branch FROM store"))
+                    throw new StoreError("Backup belongs to another store.");
+            }
             if (!manual) lastBackupDay = day;
             return path;
         }
@@ -220,6 +262,7 @@ public sealed partial class Shop
         {
             using (var copy = Connect(tmp))
             {
+                if(!OperatingSystem.IsWindows())File.SetUnixFileMode(tmp,UnixFileMode.UserRead|UnixFileMode.UserWrite);
                 db.BackupDatabase(copy);
                 copy.Run("PRAGMA journal_mode=DELETE");
                 Check(copy, true, allowUninitialized);

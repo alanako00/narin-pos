@@ -3,19 +3,20 @@ Unicode true
 !include "x64.nsh"
 !include "MUI2.nsh"
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\NarinPOS31"
-Name "Narin POS Desktop 3.1 Pilot"
+Name "Narin POS Desktop 3.1.1 Pilot"
 OutFile "${OUT}"
 InstallDir "$LOCALAPPDATA\Programs\NarinPOS31"
 RequestExecutionLevel user
 SetCompressor /FINAL zlib
-VIProductVersion "3.1.0.0"
+VIProductVersion "3.1.1.0"
 VIAddVersionKey "ProductName" "Narin POS Desktop"
 VIAddVersionKey "FileDescription" "Narin POS offline Windows installer"
-VIAddVersionKey "FileVersion" "3.1.0"
+VIAddVersionKey "FileVersion" "3.1.1"
+VIAddVersionKey "ProductVersion" "3.1.1"
 VIAddVersionKey "LegalCopyright" "Narin POS"
-BrandingText "Narin POS Desktop 3.1   |   Offline pilot"
+BrandingText "Narin POS Desktop 3.1.1   |   Offline pilot"
 !define MUI_ICON "..\src\Market.Desktop\narin.ico"
-!define MUI_WELCOMEPAGE_TITLE "Install Narin POS Desktop 3.1"
+!define MUI_WELCOMEPAGE_TITLE "Install Narin POS Desktop 3.1.1"
 !define MUI_WELCOMEPAGE_TEXT "Close any running register and make a verified backup before upgrading.$\r$\n$\r$\nThis native Windows app includes Microsoft .NET and SQLite. Store data stays in LocalAppData\NarinPOS. Opening an older store upgrades its database.$\r$\n$\r$\nUse a test computer until hardware and recovery have been verified."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
@@ -32,7 +33,7 @@ Function .onInit
     Abort
   ${EndIf}
   IfFileExists "$LOCALAPPDATA\Programs\NarinPOS3\NarinPOS.exe" 0 +3
-    MessageBox MB_OK|MB_ICONSTOP "Back up your store and uninstall Desktop 3.0 in Installed Apps before installing 3.1. Keep the separate NarinPOS data folder."
+    MessageBox MB_OK|MB_ICONSTOP "Back up your store and uninstall Desktop 3.0 in Installed Apps before installing 3.1.1. Keep the separate NarinPOS data folder."
     Abort
   StrCpy $INSTDIR "$LOCALAPPDATA\Programs\NarinPOS31"
 FunctionEnd
@@ -59,8 +60,8 @@ Section "Register"
   CreateShortcut "$SMPROGRAMS\Narin POS Desktop\Installation and recovery.lnk" "$INSTDIR\Installation.txt"
   CreateShortcut "$DESKTOP\Narin POS Desktop.lnk" "$INSTDIR\NarinPOS.exe" ""
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  WriteRegStr HKCU "${ARP}" "DisplayName" "Narin POS Desktop 3.1 Pilot"
-  WriteRegStr HKCU "${ARP}" "DisplayVersion" "3.1.0"
+  WriteRegStr HKCU "${ARP}" "DisplayName" "Narin POS Desktop 3.1.1 Pilot"
+  WriteRegStr HKCU "${ARP}" "DisplayVersion" "3.1.1"
   WriteRegStr HKCU "${ARP}" "DisplayIcon" "$INSTDIR\NarinPOS.exe"
   WriteRegStr HKCU "${ARP}" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'
   WriteRegDWORD HKCU "${ARP}" "NoModify" 1

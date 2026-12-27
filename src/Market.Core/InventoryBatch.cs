@@ -37,6 +37,8 @@ public sealed partial class Shop
                 r=>(Stock:r.GetInt32(0),Revision:r.GetInt32(1),Barcode:r.GetString(2),Name:r.GetString(3),Weighted:r.GetBoolean(4),Cost:r.GetInt64(5)),count.Product);
             if(previous.Count!=1||previous[0].Revision!=count.Revision)throw new StoreError("Stock or product details changed. Refresh before editing.");
             var p=previous[0];
+            if(count.Quantity!=p.Stock && db.Value<long>("SELECT serialized FROM product WHERE id=@p0",count.Product)==1)
+                throw new StoreError("Use Serial numbers to change tracked stock.");
             db.Run("UPDATE product SET stock=@p0,revision=revision+1 WHERE id=@p1",count.Quantity,count.Product);
             int delta=count.Quantity-p.Stock;
             long value=Round((decimal)delta*p.Cost,p.Weighted?1000:1);
@@ -112,7 +114,8 @@ public sealed partial class Shop
                     Quantity(Get("Stock"),weighted),Get("Minimum").Length==0?existing?.Minimum??0:Quantity(Get("Minimum"),weighted),
                     supplierId,existing?.Art??"box",existing?.Revision??0,Get("Brand").Length==0?existing?.Brand??"":Get("Brand"),
                     weighted,Get("Expiry").Length==0?existing?.Expiry:CatalogExcel.ExpiryDate(Get("Expiry")),"Excel import",
-                    Get("Unit label").Length==0?existing?.UnitLabel??"":Get("Unit label"),tracked);
+                    Get("Unit label").Length==0?existing?.UnitLabel??"":Get("Unit label"),tracked,existing?.Serialized??false);
+                if(p.Serialized && p.Stock!=existing!.Stock)throw new StoreError("Use Serial numbers to change tracked stock.");
                 if(p.UnitLabel.Length>24||(!p.TrackStock&&(p.Stock!=0||p.Minimum!=0||p.Weighted||p.Expiry!=null||p.Supplier!=null)))
                     throw new StoreError("Check service stock and unit.");
                 if(p.Price<1)throw new StoreError("Check price, cost, stock and minimum values.");
