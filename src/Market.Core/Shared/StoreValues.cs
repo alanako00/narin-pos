@@ -23,4 +23,5 @@ internal static class StoreValues
         return value;
     }
 
+    internal static long Round(decimal amount, long divisor) => (long)Math.Round(amount / divisor, 0, MidpointRounding.AwayFromZero);
 }

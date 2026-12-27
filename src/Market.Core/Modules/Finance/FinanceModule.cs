@@ -1,7 +1,8 @@
 using Microsoft.Data.Sqlite;
-namespace Market.Core;
 
-public sealed partial class Shop
+namespace Market.Core.Modules.Finance;
+
+internal sealed class FinanceModule(StoreDatabase store) : IFinance, IShiftPosting
 {
     const string ShiftQuery = """
         SELECT s.id,s.employee,e.name,s.day,s.opened,s.opening,s.closed,s.counted,
@@ -19,12 +20,12 @@ public sealed partial class Shop
 
     public List<Shift> Shifts(string user)
     {
-        using var db = Open();
+        using var db = store.Open();
         var staff = Authorize(db, user);
         return db.Query(ShiftQuery + " WHERE (@p0=1 OR s.employee=@p1) ORDER BY s.closed IS NULL DESC,s.opened DESC LIMIT 100", ReadShift, staff.Manager, user);
     }
 
-    string EnsureShift(SqliteConnection db, string user, DateTimeOffset at, long? opening = null)
+    public string EnsureShift(SqliteConnection db, string user, DateTimeOffset at, long? opening = null)
     {
         var active = db.Query("SELECT id,day FROM shift WHERE employee=@p0 AND closed IS NULL",
             r => (Id: r.GetString(0), Day: r.GetString(1)), user).SingleOrDefault();
@@ -38,39 +39,41 @@ public sealed partial class Shop
         var id = Key();
         db.Run("INSERT INTO shift(id,employee,day,opened,opening) VALUES(@p0,@p1,@p2,@p3,@p4)",
             id, user, Day(at), at.ToString("O"), opening ?? 0);
-        Audit(db, user, "Open shift", $"{opening ?? 0} IQD");
+        store.Audit(db, user, "Open shift", $"{opening ?? 0} IQD");
         return id;
     }
 
-    public string StartShift(string user, long amount) => Write(db =>
+    public string StartShift(string user, long amount) => store.Write(db =>
     {
         Authorize(db, user);
-        return EnsureShift(db, user, Now, amount);
+        return EnsureShift(db, user, store.Now, amount);
     });
 
-    public Shift CloseShift(string user, CloseCount count) => Write(db =>
+    public Shift CloseShift(string user, CloseCount count) => store.Write(db =>
     {
         var staff = Authorize(db, user);
         if (count.Amount is < 0 or > StoreLimits.Tender) throw new StoreError("Invalid closing cash.");
         if (db.Run("""
             UPDATE shift SET counted=@p0,closed=@p1,closed_by=@p2
             WHERE id=@p3 AND closed IS NULL AND (employee=@p2 OR @p4=1)
-            """, count.Amount, Now.ToString("O"), user, count.Id, staff.Manager) != 1)
+            """, count.Amount, store.Now.ToString("O"), user, count.Id, staff.Manager) != 1)
             throw new StoreError("Unable to close this shift.");
         var shift = db.Query(ShiftQuery + " WHERE s.id=@p0", ReadShift, count.Id).Single();
-        Audit(db, user, "Close shift", $"{shift.Name} · {count.Amount} IQD · Δ {shift.Difference}");
+        store.Audit(db, user, "Close shift", $"{shift.Name} · {count.Amount} IQD · Δ {shift.Difference}");
         return shift;
     });
 
-    public bool Spend(string user, Expense cost) => Write(db =>
+    public bool Spend(string user, Expense cost) => store.Write(db =>
     {
         Authorize(db, user, true);
         if (cost.Id == Guid.Empty || cost.Amount is <= 0 or > StoreLimits.OpeningCashOrExpense) throw new StoreError("Invalid expense.");
-        var now = Now;
+        var now = store.Now;
         var shift = cost.Drawer ? EnsureShift(db, user, now) : null;
         db.Run("INSERT INTO expense VALUES(@p0,@p1,@p2,@p3,@p4,@p5,@p6)", cost.Id.ToString("N"), user,
             Day(now), now.ToString("O"), Required(cost.Reason, 120), cost.Amount, shift);
-        Audit(db, user, "Expense", $"{cost.Reason} · {cost.Amount} IQD");
+        store.Audit(db, user, "Expense", $"{cost.Reason} · {cost.Amount} IQD");
         return true;
     });
+    public List<Shift> PeriodShifts(SqliteConnection db, string start, string end) =>
+        db.Query(ShiftQuery + " WHERE s.day BETWEEN @p0 AND @p1 ORDER BY s.opened DESC", ReadShift, start, end);
 }

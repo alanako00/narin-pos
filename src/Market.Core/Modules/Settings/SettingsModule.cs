@@ -1,10 +1,16 @@
 using Microsoft.Data.Sqlite;
 
-namespace Market.Core;
+namespace Market.Core.Modules.Settings;
 
-public sealed partial class Shop
+internal sealed class SettingsModule(StoreDatabase store) : ISettings, ISettingsSetup
 {
-    static void SaveBusiness(SqliteConnection db,BusinessSettings b)
+    public string? StoreName()
+    {
+        using var db = store.Open();
+        return db.Value<string>("SELECT name FROM store");
+    }
+
+    public void SaveBusiness(SqliteConnection db,BusinessSettings b)
     {
         string description=string.IsNullOrWhiteSpace(b.Type)?"":Required(b.Type,80);
         db.Run("""
@@ -17,7 +23,7 @@ public sealed partial class Shop
     }
     public BusinessSettings GetBusinessSettings()
     {
-        using var db=Open();
+        using var db=store.Open();
         string name=db.Value<string>("SELECT name FROM store")??"";
         var logo=db.Value<byte[]>("SELECT logo FROM receipt_settings WHERE singleton=1");
         return db.Query("SELECT type,expiry_alerts,purchasing,customers,promotions,stocktaking,default_track_stock,held_sales,barcode_labels,product_images,serial_tracking,warranty_tracking,product_variants,debt_reminders FROM business_settings WHERE singleton=1",
@@ -25,7 +31,7 @@ public sealed partial class Shop
                 r.GetBoolean(6),r.GetBoolean(7),r.GetBoolean(8),r.GetBoolean(9),r.GetBoolean(10),r.GetBoolean(11),r.GetBoolean(12),r.GetBoolean(13)))
             .SingleOrDefault()??new BusinessSettings(name,Logo:logo);
     }
-    public void SetBusinessSettings(string user,BusinessSettings settings)=>Write(db=>{
+    public void SetBusinessSettings(string user,BusinessSettings settings)=>store.Write(db=>{
         RequireOwner(db,user);
         if(!settings.SerialTracking && db.Value<long>("SELECT EXISTS(SELECT 1 FROM product WHERE serialized=1)")!=0)
             throw new StoreError("Turn off tracking for each serialized product in Inventory first.");
@@ -36,7 +42,30 @@ public sealed partial class Shop
             INSERT INTO receipt_settings VALUES(1,'','','','',@p0)
             ON CONFLICT(singleton) DO UPDATE SET logo=excluded.logo
             """,settings.Logo);
-        Audit(db,user,"Business settings",settings.Type??"");
+        store.Audit(db,user,"Business settings",settings.Type??"");
+        return true;
+    });
+
+    public ReceiptSettings GetReceiptSettings(string user)
+    {
+        using var db=store.Open();Authorize(db,user);
+        return db.Query("SELECT title,address,phone,footer,logo FROM receipt_settings WHERE singleton=1",
+            r=>new ReceiptSettings(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.IsDBNull(4)?null:(byte[])r.GetValue(4)))
+            .SingleOrDefault()??new ReceiptSettings();
+    }
+    public void SetReceiptSettings(string user,ReceiptSettings settings)=>store.Write(db=>{
+        RequireOwner(db,user);
+        string Clean(string value,int limit)
+        {
+            if(string.IsNullOrWhiteSpace(value))return "";
+            return Required(value,limit);
+        }
+        if(settings.Logo is {Length: <1 or >1048576})throw new StoreError("Image must be smaller than 1 MB.");
+        db.Run("""
+            INSERT INTO receipt_settings VALUES(1,@p0,@p1,@p2,@p3,@p4)
+            ON CONFLICT(singleton) DO UPDATE SET title=excluded.title,address=excluded.address,phone=excluded.phone,footer=excluded.footer,logo=excluded.logo
+            """,Clean(settings.Title,80),Clean(settings.Address,160),Clean(settings.Phone,60),Clean(settings.Footer,160),settings.Logo);
+        store.Audit(db,user,"Receipt settings","Updated");
         return true;
     });
 }

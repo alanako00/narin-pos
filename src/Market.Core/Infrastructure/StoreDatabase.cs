@@ -77,7 +77,7 @@ internal sealed class StoreDatabase
 
     static void ExecuteScript(SqliteConnection db, string name)
     {
-        using var script = new StreamReader(typeof(Shop).Assembly
+        using var script = new StreamReader(typeof(StoreDatabase).Assembly
             .GetManifestResourceStream($"Market.Core.{name}.sql")!);
         db.Run(script.ReadToEnd());
     }
