@@ -97,25 +97,4 @@ public sealed partial class Shop
         return true;
     });
 
-    public string AutomaticBackup(string folder)
-    {
-        using var db=Open();
-        var branch=db.Value<string>("SELECT branch FROM store");
-        if(string.IsNullOrEmpty(branch))throw new StoreError("Set up your store first.");
-        if(branch.Length>80||branch.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c!='-'&&c!='_'))
-            throw new StoreError("Invalid store identifier.");
-        if(!Directory.Exists(folder))throw new StoreError("Backup folder is unavailable.");
-        lock(backupLock)
-        {
-            var path=Path.Combine(folder,$"narin-{branch}-{Now:yyyy-MM-dd-HH}.db");
-            if(!File.Exists(path))CopyVerified(db,path);
-            else
-            {
-                using var existing=Connect(path,true);
-                Check(existing,true);
-                if(existing.Value<string>("SELECT branch FROM store")!=branch)throw new StoreError("Backup belongs to another store.");
-            }
-            return path;
-        }
-    }
 }

@@ -6,15 +6,6 @@ namespace Market.Core;
 
 public sealed partial class Shop
 {
-    static void RequireOwner(SqliteConnection db, string user)
-    {
-        if (!Authorize(db, user).Owner) throw new UnauthorizedAccessException();
-    }
-
-    void Audit(SqliteConnection db, string? user, string action, string detail) =>
-        db.Run("INSERT INTO audit(employee,occurred,action,detail) VALUES(@p0,@p1,@p2,@p3)",
-                user, Now.ToString("O"), action, detail);
-
     public List<Change> Log(string user, long before = long.MaxValue)
     {
         using var db = Open();

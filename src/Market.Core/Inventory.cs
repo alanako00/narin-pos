@@ -4,14 +4,6 @@ namespace Market.Core;
 
 public sealed partial class Shop
 {
-    static string? Expiry(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value)) return null;
-        if (!DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
-            throw new StoreError("Invalid expiry date.");
-        return value;
-    }
-
     public int RenameGroup(string user, Rename input) => Write(db =>
     {
         Authorize(db, user, true);

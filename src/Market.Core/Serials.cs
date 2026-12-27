@@ -103,20 +103,4 @@ public sealed partial class Shop
         }
     }
 
-    static void CheckSerials(SqliteConnection db)
-    {
-        if (db.Value<long>("""
-            SELECT EXISTS(SELECT 1 FROM product p WHERE
-              (CASE WHEN p.serialized=1 THEN p.stock ELSE 0 END) <>
-              (SELECT count(*) FROM serial_unit u WHERE u.product=p.id AND u.sale IS NULL))
-            OR EXISTS(SELECT 1 FROM serial_unit u WHERE u.sale IS NOT NULL AND NOT EXISTS(
-              SELECT 1 FROM line_serial l WHERE l.receipt=u.sale AND l.product=u.product AND l.code=u.code))
-            OR EXISTS(SELECT 1 FROM line_serial s JOIN line l USING(receipt,product)
-              GROUP BY s.receipt,s.product HAVING count(*)<>l.quantity)
-            OR EXISTS(SELECT 1 FROM line_serial s JOIN receipt r ON r.id=s.receipt WHERE r.original IS NULL AND
-              (SELECT count(*) FROM serial_unit u WHERE u.sale=s.receipt AND u.product=s.product AND u.code=s.code) +
-              (SELECT count(*) FROM receipt f JOIN line_serial b ON b.receipt=f.id
-                WHERE f.original=s.receipt AND b.product=s.product AND b.code=s.code) <> 1)
-            """) != 0) throw new StoreError("Invalid serial balance.");
-    }
 }

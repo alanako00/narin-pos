@@ -7,30 +7,11 @@ public sealed partial class Shop
 {
     static readonly PasswordHasher<string> Hasher = new();
 
-    static string Required(string? input, int limit = 80)
-    {
-        var s = input?.Trim();
-        if (string.IsNullOrEmpty(s) || s.Length > limit || s.Any(char.IsControl))
-            throw new StoreError($"Enter a value with 1 to {limit} characters.");
-        return s;
-    }
-
     public string? StoreName()
     {
         using var db = Open();
         return db.Value<string>("SELECT name FROM store");
     }
-
-    static Staff Authorize(SqliteConnection db, string id, bool manager = false)
-    {
-        var staff = db.Query("SELECT id,name,manager,active,supervisor,epoch,recovery IS NOT NULL FROM employee WHERE id=@p0 AND active=1",
-            ReadStaff, id).SingleOrDefault() ?? throw new UnauthorizedAccessException();
-        if (manager && !staff.Manager) throw new UnauthorizedAccessException();
-        return staff;
-    }
-
-    static Staff ReadStaff(SqliteDataReader row) =>
-        new(row.GetString(0), row.GetString(1), row.GetBoolean(2) || row.GetBoolean(4), row.GetBoolean(3), row.GetBoolean(2), row.GetInt32(5), row.GetBoolean(6));
 
     public Staff Me(string user)
     {
