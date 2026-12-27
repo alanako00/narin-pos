@@ -110,7 +110,7 @@ internal sealed class StockModule(IStoreTransactions store) : IStock, IStockPost
         return true;
     });
 
-    public void RecordSerials(StoreSession db, string receipt, Item item, Receipt? original)
+    static void RecordSerials(StoreSession db, string receipt, Item item, Receipt? original)
     {
         bool active = StockData.Serialized(db, item.Id) == 1;
         bool soldWithSerials = original?.Items!.Single(x => x.Id == item.Id).Serials != null;
@@ -136,11 +136,35 @@ internal sealed class StockModule(IStoreTransactions store) : IStock, IStockPost
             StockData.SerialHistory(db, receipt, item, code);
         }
     }
-    public void ReceiveSerials(StoreSession db, OrderLine item, Receiving? input)
+    static void ReceiveSerials(StoreSession db, OrderLine item, Receiving? input)
     {
         if (StockData.Serialized(db, item.Product)==1)
             AddUnits(db,item.Product,Codes(input?.Serials?.GetValueOrDefault(item.Product),item.Quantity));
         else if(input?.Serials?.ContainsKey(item.Product)==true)
             throw new StoreError("Tracking is off for this product.");
+    }
+
+    public long Receive(StoreSession db, string user, string id, long no, OrderLine item, Receiving? input)
+    {
+        var p = StockData.ProductStock(db, item).Single();
+        if (p.Stock + item.Quantity > StoreLimits.Stock) throw new StoreError("Stock limit exceeded.");
+        if (p.Stock > 0 && p.Expiry != item.Expiry)
+            throw new StoreError("Use a separate product for a different expiry date.");
+        if (item.Expiry != null && string.CompareOrdinal(item.Expiry, Day(store.Now)) < 0)
+            throw new StoreError("Cannot receive expired stock.");
+        ReceiveSerials(db, item, input);
+        var cost = Round(p.Stock * p.Cost + item.Quantity * item.Cost, p.Stock + item.Quantity);
+        StockData.ReceiveStock(db, item, cost, id);
+        Move(db, user, item.Product, item.Quantity, "PO #" + no);
+        return MoneyMath.LineValue(item.Quantity, item.Cost, p.Weighted);
+    }
+
+    public void PostLine(StoreSession db, string user, string receipt, SaleLine line, Item item, Receipt? original)
+    {
+        int delta = original == null ? -line.Quantity : line.Quantity;
+        if (line.TrackStock && StockData.AdjustStock(db, delta, line) != 1)
+            throw new StoreError($"Check available stock for {line.Name}.");
+        RecordSerials(db, receipt, item, original);
+        if (line.TrackStock) Move(db, user, line.Id, delta, original == null ? "Sale" : "Return", receipt);
     }
 }

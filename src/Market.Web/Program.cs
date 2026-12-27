@@ -215,6 +215,7 @@ app.MapPost("/api/customer-repayment",(HttpContext ctx,RepaymentRequest input)=>
 app.MapGet("/api/promotions",(HttpContext ctx)=>shop.Promotions(User(ctx)));
 app.MapPost("/api/promotions",(HttpContext ctx,Promotion input)=>{shop.SavePromotion(User(ctx),input);return Results.Ok(true);});
 app.MapPost("/api/promotions/{product}",(HttpContext ctx,string product)=>{shop.RemovePromotion(User(ctx),product);return Results.Ok(true);});
+app.MapPost("/api/refund-quote",(HttpContext ctx, RefundRequest input)=>shop.PreviewRefund(User(ctx),input));
 app.MapPost("/api/quote",(HttpContext ctx,QuoteRequest input)=>shop.Quote(User(ctx),input.Items,input.Discount,input.Percent,input.Offers));
 app.MapGet("/api/suppliers", (HttpContext ctx) => shop.Suppliers(User(ctx)));
 app.MapPost("/api/suppliers", (HttpContext ctx, Supplier s) => new { id = shop.SaveSupplier(User(ctx), s) });

@@ -354,25 +354,17 @@ internal sealed partial class Register
         Receipt? refund=null;
         var reference=Guid.NewGuid();
         if(!Form("Return items",body,()=>{
-            var items=new List<Item>();long net=0;
+            var items=new List<Item>();
             foreach(var (x,field) in rows)
             {
                 int q=Quantity(field,x.Weighted);
                 if(q==0)continue;
                 if(q>x.Quantity-x.Returned)throw new StoreError("Refund exceeds the remaining quantity on the receipt.");
                 items.Add(new(x.Id,q,x.Price,serials.TryGetValue(x.Id,out var codes)?ReadCodes(codes):null));
-                net+=(long)((decimal)x.Net*(x.Returned+q)/x.Quantity)-x.Refunded;
             }
             if(items.Count==0)throw new StoreError("Select at least one item.");
-            var card=MoneyMath.Prorate(r.Card,r.Refunded+net,r.Total)-r.CardRefunded;
-            long credit=0;
-            if(r.Credit>0&&r.Customer!=null)
-            {
-                var previous=r.Refunded-r.CardRefunded;var noncard=r.Total-r.Card;
-                credit=Math.Min(store.Customers(Id).Single(x=>x.Id==r.Customer).Balance,
-                    MoneyMath.Prorate(r.Credit,previous+net-card,noncard)-MoneyMath.Prorate(r.Credit,previous,noncard));
-            }
-            if(!Confirm(T("Confirm refund")+"\n"+T("Cash")+"   "+Cash(net-card-credit)+"\n"+T("Card")+"   "+Cash(card)+"\n"+T("Credit reduction")+"   "+Cash(credit)))
+            var (cash, card, credit) = store.PreviewRefund(Id, new(r.Id, items.ToArray()));
+            if(!Confirm(T("Confirm refund")+"\n"+T("Cash")+"   "+Cash(cash)+"\n"+T("Card")+"   "+Cash(card)+"\n"+T("Credit reduction")+"   "+Cash(credit)))
                 throw new StoreError("Cancelled");
             refund=store.Pay(Id,new Payment(reference,items.ToArray(),0,r.Id));
         },"Confirm refund"))return;

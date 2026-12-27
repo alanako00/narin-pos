@@ -24,4 +24,12 @@ internal static class StoreValues
     }
 
     internal static long Round(decimal amount, long divisor) => (long)Math.Round(amount / divisor, 0, MidpointRounding.AwayFromZero);
+
+    internal static void RequireItems(Item[] items)
+    {
+        if (items is not { Length: > 0 and <= StoreLimits.TransactionLines } ||
+            items.Any(i => i == null || i.Quantity is < 1 or > StoreLimits.Stock || string.IsNullOrWhiteSpace(i.Id)) ||
+            items.DistinctBy(x => x.Id).Count() != items.Length)
+            throw new StoreError("Check product quantities and duplicates.");
+    }
 }

@@ -33,16 +33,6 @@ internal static class PurchasesData
         db.Connection.Run("UPDATE purchase SET state=@p0,completed=@p1,completed_by=@p2 WHERE id=@p3 AND state='Pending'",
                 state, timestamp.ToString("O"), user, id);
 
-    internal static List<(long Stock, long Cost, string? Expiry, bool Weighted)> ProductStock(StoreSession db, OrderLine item) =>
-        db.Connection.Query("SELECT stock,cost,expiry,weighted FROM product WHERE id=@p0",
-                r => (Stock: r.GetInt64(0), Cost: r.GetInt64(1), Expiry: r.IsDBNull(2) ? null : r.GetString(2), Weighted:r.GetBoolean(3)), item.Product);
-
-    internal static int ReceiveStock(StoreSession db, OrderLine item, long cost, string id) =>
-        db.Connection.Run("""
-                UPDATE product SET stock=stock+@p0,cost=@p1,expiry=@p2,revision=revision+1,
-                supplier=(SELECT supplier FROM purchase WHERE id=@p3) WHERE id=@p4
-                """, item.Quantity, cost, item.Expiry, id, item.Product);
-
     internal static string? OrderSupplier(StoreSession db, string id) =>
         db.Connection.Value<string>("SELECT supplier FROM purchase WHERE id=@p0",id);
 }

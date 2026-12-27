@@ -68,6 +68,7 @@ public sealed class Shop : IStore
     public void RemovePromotion(string user,string product) => sales.RemovePromotion(user, product);
     public SaleQuote Quote(string user,Item[] items,long discount,int percent,bool offers) => sales.Quote(user, items, discount, percent, offers);
 
+    public RefundQuote PreviewRefund(string user, RefundRequest request) => payments.PreviewRefund(user, request);
     public Receipt Pay(string user, Payment payment) => payments.Pay(user, payment);
 
     public List<Shift> Shifts(string user) => finance.Shifts(user);

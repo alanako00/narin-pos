@@ -64,10 +64,9 @@ function basket(){
     <div class="keys"><kbd>F2</kbd> ${t('Search')} <kbd>F4</kbd> ${t('Payment')}</div></div>`;
 }
 let expectedTotal=null;
-const part=(v,n,d)=>Number((2n*BigInt(v)*BigInt(n)+BigInt(d))/(2n*BigInt(d)));
 async function charge(){
   if(!s.cart.length)return;
-  const [customers,offers]=await Promise.all([s.business?.customers!==false?api('customers'):[],s.business?.promotions!==false?api('promotions'):[]]);
+  const customers=s.business?.customers!==false?await api('customers'):[];
   dialog('Payment',`<div class="summary">${t('Total due')}<h1 id="due">${money(total())}</h1></div>
     ${s.cart.filter(x=>find(x.id)?.serialized).map(x=>serialField(x,x.quantity)).join('')}
     ${s.business?.promotions!==false?tick('offers','Apply special offers',true):''}
@@ -82,15 +81,11 @@ async function charge(){
   const form=$('#charge'),cash=form.elements.cash,card=form.elements.card,discount=form.elements.discount;
   for(const name of ['card','discount','credit','percent'])form.elements[name]?.removeAttribute('required');
   cash.focus();cash.select();
+  const submit=form.querySelector('.primary');
+  let revision=0,manualCash=false;
   function update(exact){
-    const gross=s.cart.reduce((sum,p)=>{
-      const value=lineValue(p.quantity,p.price,p),offer=offers.find(o=>o.product===p.id&&o.starts<=s.today&&o.ends>=s.today);
-      return sum+value-(form.elements.offers?.checked&&offer?Math.min(value-1,part(value,offer.percent,100)):0);
-    },0);
-    const percentage=Number(form.elements.percent.value||0);
-    if(!Number.isInteger(percentage)||percentage<0||percentage>99){expectedTotal=null;return;}
-    const due=gross-Number(discount.value||0)-part(gross,percentage,100);
-    expectedTotal=due;
+    if(expectedTotal===null)return;
+    const due=expectedTotal;
     const credit=Number(form.elements.credit?.value||0);
     card.max=Math.max(0,due-credit);
     if(form.elements.credit)form.elements.credit.max=Math.max(0,due-Number(card.value));
@@ -101,8 +96,34 @@ async function charge(){
     $('#change').textContent=due<=0||due<Number(card.value)+credit||credit>0&&(!form.elements.customer?.value||Number(cash.value)!==remaining)?t('Check cash and card amounts.'):
       +cash.value>=remaining?money(cash.value-remaining):t('Insufficient cash');
   }
-  form.oninput=e=>{if(e.target.tagName!=='TEXTAREA')update(e.target!==cash);};
-  update(true);
+  async function refreshQuote(){
+    // A slower reply for an earlier discount must never replace the displayed quote.
+    const current=++revision;
+    expectedTotal=null;
+    manualCash=false;
+    submit.disabled=true;
+    form.querySelector('.error').textContent='';
+    try{
+      const quote=await api('quote',{
+        items:s.cart.map(({id,quantity,price})=>({id,quantity,price})),
+        discount:Number(discount.value||0),percent:Number(form.elements.percent.value||0),
+        offers:!!form.elements.offers?.checked
+      });
+      if(current!==revision||!form.isConnected)return;
+      expectedTotal=quote.total;
+      update(!manualCash);
+      submit.disabled=false;
+    }catch(e){
+      if(current===revision&&form.isConnected)form.querySelector('.error').textContent=t(e.message);
+    }
+  }
+  form.oninput=e=>{
+    if(['discount','percent','offers'].includes(e.target.name))return refreshQuote();
+    if(e.target.tagName==='TEXTAREA')return;
+    manualCash=e.target===cash;
+    update(!manualCash);
+  };
+  await refreshQuote();
 }
 async function pay(body,print){
   const key=JSON.stringify([s.user.id,body]);
@@ -152,18 +173,29 @@ function returnItems(){
   return receipt.items.map(x=>({...x,take:rawQty($('#refund').elements[x.id].value,x)})).filter(x=>x.take>0);
 }
 async function refund(){
-  const creditBalance=receipt.credit&&receipt.customer?(await api('customers')).find(c=>c.id===receipt.customer)?.balance||0:0;
   dialog('Return items',`<p>${serial(receipt.number)} · ${t('Returned items go back into stock.')}</p>
     ${receipt.items.map(x=>num(esc(x.name)+' · '+esc(units(x.quantity-x.returned,x))+' '+t('available'),x.id,0,0,qty(x.quantity-x.returned,x),x.weighted?0.001:1)+
       (x.quantity>x.returned&&(x.serials||find(x.id)?.serialized)?
         `<small dir="ltr">${esc(x.returnableSerials?.join(' · '))}</small>`+serialField(x,x.quantity-x.returned):'')).join('')}
     <strong id="due"></strong>`,'refund','Confirm refund');
-  $('#refund').oninput=()=>{
-    const due=returnItems().reduce((n,x)=>n+Number(BigInt(x.net)*BigInt(x.returned+x.take)/BigInt(x.quantity))-x.refunded,0);
-    const card=part(receipt.card,receipt.refunded+due,receipt.total)-receipt.cardRefunded;
-    const previous=receipt.refunded-receipt.cardRefunded,noncard=receipt.total-receipt.card;
-    const credit=receipt.credit?Math.min(creditBalance,part(receipt.credit,previous+due-card,noncard)-part(receipt.credit,previous,noncard)):0;
-    $('#due').textContent=t('Cash')+' '+money(due-card-credit)+' · '+t('Card')+' '+money(card)+' · '+t('Credit reduction')+' '+money(credit);
+  const form=$('#refund'),submit=form.querySelector('.primary');
+  let revision=0;
+  form.oninput=async e=>{
+    if(e.target.tagName==='TEXTAREA')return;
+    const current=++revision;
+    submit.disabled=true;
+    form.querySelector('.error').textContent='';
+    form.querySelector('#due').textContent='';
+    try{
+      const items=returnItems().map(x=>({id:x.id,quantity:x.take,price:x.price}));
+      if(!items.length){submit.disabled=false;return;}
+      const result=await api('refund-quote',{receipt:receipt.id,items});
+      if(current!==revision||!form.isConnected)return;
+      form.querySelector('#due').textContent=t('Cash')+' '+money(result.cash)+' · '+t('Card')+' '+money(result.card)+' · '+t('Credit reduction')+' '+money(result.credit);
+      submit.disabled=false;
+    }catch(e){
+      if(current===revision&&form.isConnected)form.querySelector('.error').textContent=t(e.message);
+    }
   };
 }
 export async function history(number=''){
@@ -193,6 +225,7 @@ export async function registerSubmit(form,d){
   switch(form.id){
     case 'weight':setQuantity(find(form.dataset.product),Math.round(+d.weight*1000));$('#modal').close();return;
     case 'charge':
+      if(expectedTotal===null)throw Error('Check cash and card amounts.');
       if(desktop)prefs.printer=d.Printer;
       prefs.print=d.print?'yes':'no';await persist();
       return pay({items:s.cart.map(({id,quantity,price})=>({id,quantity,price,serials:serialCodes(d['sn-'+id])})),cash:+d.cash,card:+(d.card||0),discount:+(d.discount||0),

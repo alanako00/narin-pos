@@ -117,6 +117,7 @@ public sealed class DesktopSession(IStore store, TimeProvider? time = null)
             ["customers"]=>new {id=store.SaveCustomer(user,Input<Customer>())},
             ["customers",var customer] when read=>store.CustomerLedger(user,customer),
             ["promotions"] when read=>store.Promotions(user),
+            ["refund-quote"] when !read =>store.PreviewRefund(user, Input<RefundRequest>()),
             ["quote"]=>Quote(Input<QuoteRequest>()),
             ["suppliers"] when read => store.Suppliers(user),
             ["suppliers"] => new { id = store.SaveSupplier(user,Input<Supplier>()) },

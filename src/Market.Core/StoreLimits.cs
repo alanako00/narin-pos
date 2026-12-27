@@ -13,6 +13,9 @@ public static class StoreLimits
 
 public static class MoneyMath
 {
+    public static long LineValue(int quantity, long price, bool weighted) =>
+        StoreValues.Round((decimal)quantity * price, weighted ? 1000 : 1);
+
     // Both factors are nonnegative; the widened product preserves exact
     // half-up allocation even when the intermediate exceeds decimal.
     public static long Prorate(long total,long part,long whole) =>

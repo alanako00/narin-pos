@@ -30,6 +30,8 @@ public record Customer(string? Id,string Name,string Phone,long Balance=0);
 public record CustomerEntry(string Occurred,long Amount,string Reason,string Employee,long Cash,long Card);
 public record Promotion(string Product,int Percent,string Starts,string Ends);
 public record SaleQuote(long Gross,long OfferDiscount,long Discount,long Total);
+public record RefundRequest(string Receipt, Item[] Items);
+public record RefundQuote(long Cash, long Card, long Credit);
 public record QuoteRequest(Item[] Items,long Discount,int Percent,bool Offers);
 public record RepaymentRequest(string Customer,Guid Reference,long Cash,long Card);
 public record SoldItem(string Id, string Name, string Barcode, int Quantity, long Price, int Returned,

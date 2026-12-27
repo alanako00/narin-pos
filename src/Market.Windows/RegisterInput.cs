@@ -36,5 +36,5 @@ internal static class RegisterInput
         return (int)units;
     }
     internal static long Value(int quantity,long price,bool weighted)=>
-        (long)decimal.Round((decimal)quantity*price/(weighted?1000:1),0,MidpointRounding.AwayFromZero);
+        MoneyMath.LineValue(quantity, price, weighted);
 }

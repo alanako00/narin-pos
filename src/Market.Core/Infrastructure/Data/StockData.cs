@@ -80,4 +80,20 @@ internal static class StockData
 
     internal static int SerialHistory(StoreSession db, string receipt, Item item, string code) =>
         db.Connection.Run("INSERT INTO line_serial VALUES(@p0,@p1,@p2)", receipt, item.Id, code);
+
+    internal static List<(long Stock, long Cost, string? Expiry, bool Weighted)> ProductStock(StoreSession db, OrderLine item) =>
+        db.Connection.Query("SELECT stock,cost,expiry,weighted FROM product WHERE id=@p0",
+                r => (Stock: r.GetInt64(0), Cost: r.GetInt64(1), Expiry: r.IsDBNull(2) ? null : r.GetString(2), Weighted:r.GetBoolean(3)), item.Product);
+
+    internal static int ReceiveStock(StoreSession db, OrderLine item, long cost, string id) =>
+        db.Connection.Run("""
+                UPDATE product SET stock=stock+@p0,cost=@p1,expiry=@p2,revision=revision+1,
+                supplier=(SELECT supplier FROM purchase WHERE id=@p3) WHERE id=@p4
+                """, item.Quantity, cost, item.Expiry, id, item.Product);
+
+    internal static int AdjustStock(StoreSession db, int delta, SaleLine x) =>
+        db.Connection.Run("""
+                UPDATE product SET stock=stock+@p0,revision=revision+1
+                WHERE id=@p1 AND stock+@p0 BETWEEN 0 AND @p2
+                """, delta, x.Id, StoreLimits.Stock);
 }

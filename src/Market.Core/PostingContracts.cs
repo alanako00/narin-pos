@@ -6,8 +6,8 @@ internal sealed record SaleLine(string Id, string Name, string Barcode, int Quan
 internal interface IStockPosting
 {
     void Move(StoreSession db, string user, string product, long delta, string reason, string? receipt = null);
-    void RecordSerials(StoreSession db, string receipt, Item item, Receipt? original);
-    void ReceiveSerials(StoreSession db, OrderLine item, Receiving? input);
+    void PostLine(StoreSession db, string user, string receipt, SaleLine line, Item item, Receipt? original);
+    long Receive(StoreSession db, string user, string id, long no, OrderLine item, Receiving? input);
 }
 
 internal interface IShiftPosting

@@ -45,10 +45,9 @@ internal sealed class SalesModule(IStoreTransactions store, IFeaturePolicy featu
         if (x.Price != item.Price) throw new StoreError("Price changed. Refresh and review the sale.");
         if (x.Expiry != null && string.CompareOrdinal(x.Expiry, today) < 0) throw new StoreError("Cannot sell expired stock.");
         if (!x.Weighted && item.Quantity > StoreLimits.PiecesPerSaleLine) throw new StoreError("Maximum 100,000 units per line.");
-        var scale = x.Weighted ? 1000 : 1;
-        var gross = Round(x.Price * item.Quantity, scale);
+        var gross = MoneyMath.LineValue(item.Quantity, x.Price, x.Weighted);
         if (gross == 0) throw new StoreError("Increase quantity to at least 1 IQD.");
-        return new(item.Id, x.Name, x.Barcode, item.Quantity, x.Price, x.Cost, gross, Round(x.Cost * item.Quantity, scale),x.TrackStock,x.UnitLabel);
+        return new(item.Id, x.Name, x.Barcode, item.Quantity, x.Price, x.Cost, gross, MoneyMath.LineValue(item.Quantity, x.Cost, x.Weighted),x.TrackStock,x.UnitLabel);
     }
 
     // Cumulative allocation makes repeated partial returns add up to the original sale.
@@ -119,8 +118,7 @@ internal sealed class SalesModule(IStoreTransactions store, IFeaturePolicy featu
     public SaleQuote Quote(string user,Item[] items,long discount,int percent,bool offers)
     {
         using var db=store.Open(snapshot: true);Authorize(db,user);
-        if(items==null||items.Length==0||items.Length>StoreLimits.TransactionLines||items.Any(x=>x==null||x.Quantity<1||x.Quantity>StoreLimits.Stock)||
-            items.DistinctBy(x=>x.Id).Count()!=items.Length)throw new StoreError("Check product quantities and duplicates.");
+        RequireItems(items);
         var day=Day(store.Now);
         return Price(db, items, null, discount, percent, offers, day).Quote;
     }

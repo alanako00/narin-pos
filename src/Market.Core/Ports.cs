@@ -21,6 +21,7 @@ public interface ISales
 
 public interface IPayments
 {
+    RefundQuote PreviewRefund(string user, RefundRequest request);
     Receipt Pay(string user, Payment payment);
 }
 
