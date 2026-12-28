@@ -6,6 +6,8 @@
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.Identity.Core" Version="10.0.16" />
     <EmbeddedResource Include="Schema.sql" />
+    <EmbeddedResource Include="Configuration.sql" />
+    <InternalsVisibleTo Include="Market.Tests" />
     <EmbeddedResource Include="Tracking.sql" />
     <EmbeddedResource Include="StoreFeatures.sql" />
     <EmbeddedResource Include="Upgrade.sql" />

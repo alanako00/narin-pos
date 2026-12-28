@@ -29,12 +29,20 @@ public sealed class Shop : IStore
     readonly SalesModule sales;
     readonly PaymentsModule payments;
     readonly IBackups backups;
+    readonly IConfigurationOperations configuration;
+
+    public StoreConfiguration Configuration(string user) => configuration.Configuration(user);
+    public void ImportConfiguration(string user, string document) => configuration.ImportConfiguration(user, document);
+    public void SaveRole(string user, EmployeeRole role) => configuration.SaveRole(user, role);
+    public void AssignRole(string user, RoleAssignment assignment) => configuration.AssignRole(user, assignment);
+    public AccessView AccessFor(string user) => configuration.AccessFor(user);
 
     public Shop(string directory, TimeProvider? time = null) : this(new StoreDatabase(directory, time)) { }
 
     internal Shop(StoreDatabase store, IFeaturePolicy? policy = null)
     {
         var features = policy ?? new StoreFeaturePolicy();
+        configuration = new ConfigurationService(store);
         backups = store.Backups;
         stock = new(store);
         finance = new(store);

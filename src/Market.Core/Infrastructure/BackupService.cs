@@ -4,7 +4,7 @@ using Microsoft.Data.Sqlite;
 
 namespace Market.Core.Infrastructure;
 
-internal sealed class BackupService(Connections connections, string file, TimeProvider clock) : IBackups
+internal sealed class BackupService(Connections connections, string file, TimeProvider clock, ConfigurationReader reader) : IBackups
 {
     readonly object backupLock = new();
     string? lastBackupDay;
@@ -37,11 +37,11 @@ internal sealed class BackupService(Connections connections, string file, TimePr
             if (!manual && lastBackupDay == day && File.Exists(path)) return path;
             if (OperatingSystem.IsWindows()) Directory.CreateDirectory(dir);
             else Directory.CreateDirectory(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            if (!File.Exists(path)) CopyVerified(db, path, allowUninitialized);
+            if (!File.Exists(path)) CopyVerified(db, path, allowUninitialized, reader);
             else
             {
                 using var old = Connect(path, true);
-                Check(old, true, allowUninitialized);
+                Check(old, true, allowUninitialized, reader);
                 if (old.Value<string>("SELECT branch FROM store") != db.Value<string>("SELECT branch FROM store"))
                     throw new StoreError("Backup belongs to another store.");
             }
@@ -50,7 +50,7 @@ internal sealed class BackupService(Connections connections, string file, TimePr
         }
     }
 
-    internal static void CopyVerified(SqliteConnection db, string path, bool allowUninitialized = false)
+    internal static void CopyVerified(SqliteConnection db, string path, bool allowUninitialized = false, ConfigurationReader? verifier = null)
     {
         var tmp = path + "." + Key() + ".tmp";
         try
@@ -60,9 +60,9 @@ internal sealed class BackupService(Connections connections, string file, TimePr
                 if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(tmp, UnixFileMode.UserRead | UnixFileMode.UserWrite);
                 db.BackupDatabase(copy);
                 copy.Run("PRAGMA journal_mode=DELETE");
-                Check(copy, true, allowUninitialized);
+                Check(copy, true, allowUninitialized, verifier);
             }
-            using (var check = Connect(tmp, true)) Check(check, true, allowUninitialized);
+            using (var check = Connect(tmp, true)) Check(check, true, allowUninitialized, verifier);
             File.Move(tmp, path, false);
         }
         finally { if (File.Exists(tmp)) File.Delete(tmp); }
@@ -79,11 +79,11 @@ internal sealed class BackupService(Connections connections, string file, TimePr
         lock (backupLock)
         {
             var path = Path.Combine(folder, $"narin-{branch}-{Now:yyyy-MM-dd-HH}.db");
-            if (!File.Exists(path)) CopyVerified(db, path);
+            if (!File.Exists(path)) CopyVerified(db, path, verifier:reader);
             else
             {
                 using var existing = Connect(path, true);
-                Check(existing, true);
+                Check(existing, true, reader:reader);
                 if (existing.Value<string>("SELECT branch FROM store") != branch) throw new StoreError("Backup belongs to another store.");
             }
             return path;

@@ -130,4 +130,4 @@ public interface ISetup
 // Compatibility aggregates used by the existing hosts.
 public interface IRegister : ISales, IPayments, IFinance, IReporting { }
 public interface IInventory : IProducts, IStock, IPurchases, ISuppliers { }
-public interface IStore : IRegister, IInventory, ICustomers, IEmployees, ISettings, ISetup, IBackups { }
+public interface IStore : IConfigurationOperations, IRegister, IInventory, ICustomers, IEmployees, ISettings, ISetup, IBackups { }

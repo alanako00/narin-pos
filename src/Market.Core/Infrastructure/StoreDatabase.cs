@@ -8,12 +8,13 @@ namespace Market.Core.Infrastructure;
 internal sealed class StoreDatabase : IStoreTransactions
 {
     readonly Connections connections;
+    readonly ConfigurationReader reader;
     readonly TimeProvider clock;
     internal BackupService Backups { get; }
     public DateTimeOffset Now => clock.GetLocalNow();
     public StoreSession Open(bool snapshot = false)
     {
-        var session = new StoreSession(connections.Open());
+        var session = new StoreSession(connections.Open(), reader);
         try
         {
             if (snapshot) session.BeginSnapshot();
@@ -31,21 +32,23 @@ internal sealed class StoreDatabase : IStoreTransactions
     internal void Audit(SqliteConnection db, string? user, string action, string detail) =>
         Access.Audit(db, Now, user, action, detail);
 
-    internal StoreDatabase(string directory, TimeProvider? time = null)
+    internal StoreDatabase(string directory, TimeProvider? time = null, ConfigurationReader? configuration = null)
     {
+        reader = configuration ?? new();
         clock = time ?? TimeProvider.System;
         if (OperatingSystem.IsWindows()) Directory.CreateDirectory(directory);
         else Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         var file = Path.Combine(directory, "market.db");
         connections = new Connections(file);
-        Backups = new BackupService(connections, file, clock);
+        Backups = new BackupService(connections, file, clock, reader);
         using var db = Connect(file);
         var version = db.Value<long>("PRAGMA user_version");
-        if (version is < 0 or > 10) throw UnsupportedVersion(version);
+        if (version is < 0 or > 11) throw UnsupportedVersion(version);
         if (version == 0 && db.Value<long>("SELECT COUNT(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'") > 0)
             throw new StoreError("Unrecognized database.");
-        if (version > 0) Check(db, false, allowUninitialized: true);
+        if (version > 0) Check(db, false, allowUninitialized: true, reader);
         if (version is > 0 and < 10) Backups.Snapshot(db, true, prefix: "before-upgrade", allowUninitialized: true);
+        if (version == 10) Backups.Snapshot(db, true, prefix: "before-configuration", allowUninitialized: true);
         db.Run("PRAGMA journal_mode=WAL");
         if (version < 3) db.Run("PRAGMA foreign_keys=OFF");
         using var tx = db.BeginTransaction();
@@ -85,6 +88,12 @@ internal sealed class StoreDatabase : IStoreTransactions
             ExecuteScript(db, "StoreFeatures");
             if (version > 0) Audit(db, null, "Upgrade", $"Schema {version} to 10");
             Check(db, true, allowUninitialized: true);
+        }
+        if (version <= 10)
+        {
+            ExecuteScript(db, "Configuration");
+            if (version > 0) Audit(db, null, "Upgrade", "Schema 10 to 11");
+            Check(db, true, allowUninitialized: true, reader);
         }
         tx.Commit();
         db.Run("PRAGMA foreign_keys=ON");

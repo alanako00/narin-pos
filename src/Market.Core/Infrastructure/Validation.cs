@@ -5,12 +5,12 @@ namespace Market.Core.Infrastructure;
 internal static class Validation
 {
     internal static StoreError UnsupportedVersion(long version) =>
-        new($"[DB-VERSION] Unsupported database version {version}. This build reads versions 1 to 10.");
+        new($"[DB-VERSION] Unsupported database version {version}. This build reads versions 1 to 11.");
 
-    internal static void Check(SqliteConnection db, bool full, bool allowUninitialized = false)
+    internal static void Check(SqliteConnection db, bool full, bool allowUninitialized = false, ConfigurationReader? reader = null)
     {
         var version = db.Value<long>("PRAGMA user_version");
-        if (version is < 1 or > 10) throw UnsupportedVersion(version);
+        if (version is < 1 or > 11) throw UnsupportedVersion(version);
         // Large verification scans revisit random product and movement pages.
         // This bounded cache is connection-local and dies with the verification connection.
         if (full) db.Run("PRAGMA cache_size=-16384");
@@ -40,6 +40,12 @@ internal static class Validation
             throw new StoreError("[DB-STORE] Expected one store record. Check the data folder and preserve the original files.");
         if (db.Value<long>("SELECT count(*) FROM employee WHERE manager=1 AND active=1") != 1)
             throw new StoreError("[DB-OWNER] Expected exactly one active owner. Verify a separate backup before recovery.");
+        if (version >= 11)
+        {
+            reader ??= new();
+            if (full) reader.CheckHistory(db);
+            else reader.Load(db);
+        }
         if (!full) return;
         if (db.Value<long>("""
             SELECT EXISTS(SELECT 1 FROM product p WHERE stock<>COALESCE(
