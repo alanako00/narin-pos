@@ -85,8 +85,8 @@ internal sealed class SalesModule(IStoreTransactions store, IFeaturePolicy featu
 
     public List<Promotion> Promotions(string user)
     {
-        using var db = store.Open(); Authorize(db, user);
-        RequireFeature(db, "promotions");
+        using var db = store.Open(snapshot: true);
+        Demand(db, user, "promotions");
         return SalesData.Promotions(db);
     }
     public void SavePromotion(string user, Promotion promotion) => store.Write(db =>
@@ -132,7 +132,7 @@ internal sealed class SalesModule(IStoreTransactions store, IFeaturePolicy featu
 
     public List<HeldSale> HeldSales(string user)
     {
-        using var db = store.Open();
+        using var db = store.Open(snapshot: true);
         Demand(db, user, "heldSales", settlement: true);
         return SalesData.HeldSales(db, user);
     }

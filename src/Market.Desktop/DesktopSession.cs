@@ -31,6 +31,11 @@ public sealed class DesktopSession(IStore store, TimeProvider? time = null)
     }
 
     public Staff RequireUser() => Current() ?? throw new SessionExpiredException();
+    public void RequireAction(string action)
+    {
+        if (!store.AccessFor(RequireUser().Id).Can(action)) throw new UnauthorizedAccessException();
+    }
+
     public Staff RequireOwner()
     {
         var user = RequireUser();
@@ -87,6 +92,20 @@ public sealed class DesktopSession(IStore store, TimeProvider? time = null)
             return true;
         }
         var user = RequireUser().Id;
+        if (path == "held")
+        {
+            if (read) return store.HeldSales(user);
+            var hold = Input<HoldRequest>();
+            return new { id = store.HoldSale(user, null, hold.Label, hold.Items) };
+        }
+        if (path == "supplier-balances" && read) return store.SupplierBalances(user);
+        if (path == "supplier-payment" && !read)
+        {
+            var payment = Input<SupplierPayment>();
+            if (payment.Amount <= 0) throw new StoreError("Invalid supplier amount.");
+            store.SupplierAdjustment(user, payment.Supplier, -payment.Amount, payment.Reason);
+            return true;
+        }
         if(path=="warranties"&&!read){store.SaveWarranty(user,Input<WarrantyInput>());return true;}
         if(path=="debt-reminders"&&!read){store.SetReminder(user,Input<ReminderInput>());return true;}
         if(route is ["variants",var variantId,"unlink"]&&!read){store.UnlinkVariant(user,variantId);return true;}

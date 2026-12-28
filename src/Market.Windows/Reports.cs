@@ -30,6 +30,15 @@ internal sealed partial class Register
     }
 
     string period=Today[..7];
+    void ExpenseForm()
+    {
+        var reason=Input();var amount=Input();var drawer=Tick("From drawer");
+        var key=Guid.NewGuid();
+        if(Form("Add expense",Stack(Field("Reason",reason),Field("Amount",amount),drawer),
+            ()=>store.Spend(Id,new Expense(key,reason.Text,Money(amount),drawer.IsChecked==true)),focus:reason))
+            {period=Today;Navigate(page);}
+    }
+
     UIElement Reports()
     {
         var snapshot=store.Overview(Id,period);
@@ -51,14 +60,6 @@ internal sealed partial class Register
             store.Report(Id,chosen);
             period=chosen;
             Navigate(page);
-        }
-        void ExpenseForm()
-        {
-            var reason=Input();var amount=Input();var drawer=Tick("From drawer");
-            var key=Guid.NewGuid();
-            if(Form("Add expense",Stack(Field("Reason",reason),Field("Amount",amount),drawer),
-                ()=>store.Spend(Id,new Expense(key,reason.Text,Money(amount),drawer.IsChecked==true)),focus:reason))
-                {period=Today;Navigate(page);}
         }
         void Export(string ext)
         {

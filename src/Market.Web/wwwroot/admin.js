@@ -1,5 +1,5 @@
 import {desktop,request,signOut} from './platform.js';
-import {$,state as s,t,esc,btn,tool,icon,fmt,money,stamp,num,field,pass,hidden,dialog,api,table,toolbar,notify,limits} from './ui.js';
+import {$,state as s,can,t,esc,btn,tool,icon,fmt,money,stamp,num,field,pass,hidden,dialog,api,table,toolbar,notify,limits} from './ui.js';
 
 export const role=m=>m.owner?'Owner':m.manager?'Manager':'Cashier';
 const password=()=>pass('Current password','current');
@@ -53,7 +53,7 @@ export async function adminPage(){
   switch(s.page){
     case 'Shifts':{
       const x=s.active;
-      view.innerHTML=toolbar('Cash reconciliation',x?btn('closeShift:'+x.id,'Close shift','primary'):btn('openShift','Open shift','primary'))+
+      view.innerHTML=toolbar('Cash reconciliation',(can('expenses')?btn('expense','Add expense','secondary'):'')+(x?btn('closeShift:'+x.id,'Close shift','primary'):btn('openShift','Open shift','primary')))+
         (x?`<div class="stats">${[['Opening',x.opening],['Cash sales',x.sales],['Cash refunds',x.refunds],['Expected',x.expected]].map(([a,v])=>`<div class="panel">${t(a)}<h2>${money(v)}</h2></div>`).join('')}</div>`:
         `<p>${t('Open a shift before taking cash, or the first sale starts one at zero.')}</p>`)+
         table(['Opened','Employee','Opening','Cash sales','Cash refunds','Cash repayments','Card repayments','Expenses','Card','Expected','Counted','Difference','Closed'],s.shifts.map(r=>[

@@ -23,6 +23,8 @@ public record Payment(Guid Id, Item[] Items, long Cash, string? Original = null,
     [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] int Percent = 0,
     [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool ApplyOffers = false,
     [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] long? ExpectedTotal = null);
+public record SupplierPayment(string Supplier, long Amount, string Reason);
+public record HoldRequest(string Label, Item[] Items);
 public record HeldSale(string Id,string Label,string Updated,Item[] Items);
 public record SupplierBalance(Supplier Supplier,long Balance);
 public record SupplierEntry(string Id,string Occurred,long Amount,string Reason,string Employee);

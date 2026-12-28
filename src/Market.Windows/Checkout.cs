@@ -27,7 +27,7 @@ internal sealed partial class Register
         if(string.CompareOrdinal(p.Expiry??"9999",Today)<0)return T("Expired");
         if(p.Stock==0)return T("Sold out");
         if(p.Stock<=p.Minimum)return T("Low stock");
-        return string.CompareOrdinal(p.Expiry??"9999",DateTime.Today.AddDays(rights.Rules.ExpiryWarningDays).ToString("yyyy-MM-dd",Inv))<=0?T("Expiring soon"):"";
+        return business.ExpiryAlerts&&string.CompareOrdinal(p.Expiry??"9999",DateTime.Today.AddDays(rights.Rules.ExpiryWarningDays).ToString("yyyy-MM-dd",Inv))<=0?T("Expiring soon"):"";
     }
     UIElement Checkout()
     {
@@ -202,8 +202,8 @@ internal sealed partial class Register
         Filter();RefreshCart();
         var soon = DateTime.Today.AddDays(rights.Rules.ExpiryWarningDays).ToString("yyyy-MM-dd", Inv);
         int warnings = catalog.Count(p => p.TrackStock && (p.Stock <= p.Minimum ||
-            p.Expiry != null && string.CompareOrdinal(p.Expiry, soon) <= 0));
-        var hint=Text(warnings==0?T("All products"):T("Low stock")+" / "+T("Sold out")+" / "+T("Expiry")+"   ·   "+warnings,13,Muted,true);
+            business.ExpiryAlerts && p.Expiry != null && string.CompareOrdinal(p.Expiry, soon) <= 0));
+        var hint=Text(warnings==0?T("All products"):T("Low stock")+" / "+T("Sold out")+(business.ExpiryAlerts?" / "+T("Expiry"):"")+"   ·   "+warnings,13,Muted,true);
         void OpenScanner(bool camera)
         {
             scanning=true;

@@ -55,7 +55,7 @@ function productForm(key){
 function pagination(rows){
   return `<div class="buttons pager">${s.offset?btn('offset:'+(s.offset-100),'Previous','secondary'):''}${rows.length===100?btn('offset:'+(s.offset+100),'Next','secondary'):''}</div>`;
 }
-let orders=[];
+let orders=[], balances=[];
 async function movements(){
   const rows=await api('movements?offset='+s.offset+(s.product?'&product='+s.product:''));
   $('#view').innerHTML=toolbar('Stock history',productSelect('movementFilter',s.product))+table(['Date and time','Product','Change','Reason','Employee','Receipt'],rows.map(r=>[
@@ -96,8 +96,11 @@ export async function inventoryPage(){
       search('Search inventory')+'<div class="chips" id="filters"></div><div id="stock"></div>';
     inventory();
   }else if(s.page==='Suppliers'){
-    view.innerHTML=toolbar('Supplier directory',can('purchasing')?btn('supplier','Add supplier','primary'):'')+table(['Name','Phone','Products',''],s.suppliers.map(x=>[
-      esc(x.name),esc(x.phone),s.products.filter(p=>p.supplier===x.id).length,can('purchasing')?tool('supplier:'+x.id,'edit','Edit supplier'):'']));
+    balances=await api('supplier-balances');
+    view.innerHTML=toolbar('Supplier directory',can('purchasing')?btn('supplier','Add supplier','primary'):'')+table(['Name','Phone','Products','Outstanding',''],balances.map(({supplier:x,balance})=>[
+      esc(x.name),esc(x.phone),s.products.filter(p=>p.supplier===x.id).length,money(balance),
+      (balance>0?btn('supplierPayment:'+x.id,'Record supplier payment','secondary'):'')+
+      (can('purchasing')?tool('supplier:'+x.id,'edit','Edit supplier'):'')]));
   }else{
     orders=await api('orders?offset='+s.offset);
     view.innerHTML=toolbar('Purchase orders',can('purchasing')?btn('newOrder','New order','primary'):'')+table(['Order','Created','Supplier','Status','Total',''],orders.map(x=>[
@@ -126,6 +129,13 @@ export async function inventoryAction(cmd,key,b){
     }
     case 'product':productForm(key);break;
     case 'filter':s.filter=key;s.limit=60;inventory();break;
+    case 'supplierPayment':{
+      const row=balances.find(x=>x.supplier.id===key);
+      dialog('Record supplier payment',`<p>${esc(row.supplier.name)} · ${money(row.balance)}</p>`+
+        hidden('supplier',key)+num('Amount','amount',row.balance,1,row.balance)+
+        field('Reason','reason','','required maxlength="120"'),'supplierPayment','Save');
+      break;
+    }
     case 'supplier':{
       const v=s.suppliers.find(x=>x.id===key);
       dialog(v?'Edit supplier':'New supplier',field('Name','name',v?.name)+field('Phone','phone',v?.phone,'maxlength="40"')+
@@ -168,6 +178,7 @@ export async function inventorySubmit(form,d){
       if(s.cart.some(x=>x.id===d.id)){s.cart=s.cart.filter(x=>x.id!==d.id);notify('Edited item removed from current sale. Scan it again.');}
       s.category=s.query=s.filter='';break;
     }
+    case 'supplierPayment':await api('supplier-payment',{...d,amount:+d.amount});break;
     case 'supplier':await api('suppliers',{...d,id:d.id||null});break;
     case 'rename':await api('rename',d);break;
     case 'purchase':{

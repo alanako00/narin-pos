@@ -42,7 +42,11 @@ await page.locator('[name=samples]').check();
 await click('Create store');await see('No items yet');await shot('checkout');
 await page.locator('#search').fill('1001');await page.locator('#search').press('Enter');
 await click('Add one');await page.locator('.product').nth(1).click();
-await see('4,000 IQD');await shot('basket');await click('Take payment');
+await see('4,000 IQD');await shot('basket');
+await click('Hold sale');await fill('label','Waiting customer');
+await page.locator('#holdSale button.primary').click();await see('No items yet');
+await click('Resume sale');await page.locator('#resumeSale button.primary').click();
+await see('4,000 IQD');await click('Take payment');
 await fill('cash','5000');await click('Complete sale');await see('Sale complete');await shot('receipt');
 await page.pdf({path:dir+'/receipt.pdf',width:'80mm',height:'160mm'});
 await click('Return items');await page.locator('#refund input').first().fill('1');
@@ -85,6 +89,22 @@ await click('Team');await click('Add cashier');await fill('name','Cash');await f
 await see('Cash');await click('Generate code');await fill('current','OfflineTest1');
 await page.locator('dialog button.primary').click();await page.locator('dialog pre').waitFor();
 assert.equal((await page.locator('dialog pre').textContent()).length,48);await click('Close');
+await click('Configuration');await see('Authorized features');
+const request=JSON.parse(await page.getByLabel('Export request').inputValue());
+assert.equal(request.revision,0);assert.equal(request.identity.installationId.length,32);
+await page.locator('#roleSave [name=name]').fill('Counter');
+await page.locator('[name=grant-checkout]').check();
+await page.locator('#roleSave button.primary').click();
+await page.locator('[name=editRole]').selectOption('Counter');
+assert.equal(await page.locator('[name=grant-checkout]').isChecked(),true);
+const assign=async roleName=>{
+  await page.locator('#roleAssign [name=role]').selectOption(roleName);
+  const updated=page.waitForResponse(r=>r.url().endsWith('/api/configuration')&&r.ok());
+  await page.locator('#roleAssign button.primary').click();
+  await updated;await page.locator('body:not([aria-busy])').waitFor();
+  assert.equal(await page.locator('#roleAssign [name=role]').inputValue(),roleName);
+};
+await assign('Counter');await assign('');
 await click('Sign out');await see('Welcome back');
 await fill('name','Cash');await fill('password','SomeCashierTest');await click('Sign in');await see('No items yet');
 // Customer accounts are enabled in this store. Reject unexpected manager/owner routes too.

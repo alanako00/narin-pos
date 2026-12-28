@@ -252,3 +252,9 @@ dialog:has(.invoice){width:min(760px,95vw)}
  .invoice .scroll{overflow:visible}
  .invoice tr{break-inside:avoid}
 }
+[hidden]{display:none!important}
+.configuration{padding:22px;margin-block-end:18px;overflow-wrap:anywhere}
+.configuration h3,.configuration form,.configuration select{margin-block:16px 8px}
+.configuration textarea{width:100%;resize:vertical;line-height:1.5}
+.configuration .grants{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:8px}
+.configuration .grants .tick{margin:0;padding:8px;background:var(--bg);border-radius:8px}

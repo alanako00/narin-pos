@@ -233,6 +233,16 @@ app.MapPost("/api/promotions",(HttpContext ctx,Promotion input)=>{shop.SavePromo
 app.MapPost("/api/promotions/{product}",(HttpContext ctx,string product)=>{shop.RemovePromotion(User(ctx),product);return Results.Ok(true);});
 app.MapPost("/api/refund-quote",(HttpContext ctx, RefundRequest input)=>shop.PreviewRefund(User(ctx),input));
 app.MapPost("/api/quote",(HttpContext ctx,QuoteRequest input)=>shop.Quote(User(ctx),input.Items,input.Discount,input.Percent,input.Offers));
+app.MapGet("/api/held", (HttpContext ctx) => shop.HeldSales(User(ctx)));
+app.MapPost("/api/held", (HttpContext ctx, HoldRequest input) =>
+    new { id = shop.HoldSale(User(ctx), null, input.Label, input.Items) });
+app.MapGet("/api/supplier-balances", (HttpContext ctx) => shop.SupplierBalances(User(ctx)));
+app.MapPost("/api/supplier-payment", (HttpContext ctx, SupplierPayment input) =>
+{
+    if (input.Amount <= 0) throw new StoreError("Invalid supplier amount.");
+    shop.SupplierAdjustment(User(ctx), input.Supplier, -input.Amount, input.Reason);
+    return Results.Ok(true);
+});
 app.MapGet("/api/suppliers", (HttpContext ctx) => shop.Suppliers(User(ctx)));
 app.MapPost("/api/suppliers", (HttpContext ctx, Supplier s) => new { id = shop.SaveSupplier(User(ctx), s) });
 app.MapGet("/api/team", (HttpContext ctx) => shop.Team(User(ctx)));

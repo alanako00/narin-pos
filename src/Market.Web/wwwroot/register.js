@@ -1,7 +1,7 @@
 import {can} from './ui.js';
 import {directPrint} from "./thermal.js";
 import {desktop,prefs,transient,persist,setCart} from './platform.js';
-import {$,state as s,t,esc,btn,tool,icon,fmt,money,stamp,serial,units,qty,rawQty,lineValue,id,num,tick,select,dialog,notify,api,search,matches,expired,find,table,limits,serialField,serialCodes} from './ui.js';
+import {$,state as s,t,esc,btn,tool,icon,fmt,money,stamp,serial,units,qty,rawQty,lineValue,id,num,field,tick,select,dialog,notify,api,search,matches,expired,find,table,limits,serialField,serialCodes} from './ui.js';
 import {picture} from './art.js';
 import {receiptLogo} from './batch.js';
 
@@ -54,9 +54,12 @@ function adjust(key,delta){
   setQuantity(p,p.weighted?0:(line?.quantity||0)+delta);
 }
 function basket(){
+  if(!s.cart.length)s.held=null;
   setCart(!!s.cart.length);
   const count=s.cart.reduce((n,x)=>n+(x.weighted?1:x.quantity),0);
   $('#cart').innerHTML=`<div class="between"><h2>${t('Current sale')} <em>${count}</em></h2>${s.cart.length?tool('clear','trash','Clear sale'):''}</div>
+    ${s.cart.length?(can('heldSales')&&!s.held?btn('hold','Hold sale','secondary'):''):
+      (can('heldSales')||can('resume')?btn('resume','Resume sale','secondary'):'')}
     <div class="lines">${s.cart.map(x=>`<div class="line"><div class="between"><strong>${esc(x.displayName||x.name)}</strong><b>${fmt(lineValue(x.quantity,x.price,x))}</b></div>
     <div class="between"><small>${money(x.price)} / ${esc(x.weighted?t('kg'):x.unitLabel||t('item'))}</small><div class="step">${tool('down:'+x.id,x.weighted?'trash':'minus','Remove one')}${esc(units(x.quantity,x))}${tool('add:'+x.id,x.weighted?'edit':'plus',x.weighted?'Set weight':'Add one')}</div></div></div>`).join('')||
     `<div class="empty"><div class="round">${icon('basket',38)}</div><h3>${t('No items yet')}</h3>${t('Scan a barcode or select a product')}</div>`}</div>
@@ -134,7 +137,7 @@ async function pay(body,print){
   transient.pending=JSON.stringify(pending);
   const result=await api('pay',{...body,id:pending.id});
   transient.removeItem('pending');
-  if(!body.original){s.cart=[];setCart(false);}
+  if(!body.original){s.held=null;s.cart=[];setCart(false);}
   showReceipt(result,true);
   if(print)await printReceipt();
   return true;
@@ -211,6 +214,14 @@ export async function registerAction(cmd,key){
     case 'category':s.limit=60;s.category=['',...new Set(s.products.map(p=>p.category))][key];checkout();break;
     case 'add':adjust(key,1);break;
     case 'down':adjust(key,-1);break;
+    case 'hold':
+      dialog('Hold sale',field('Name','label','','required maxlength="80"'),'holdSale','Hold sale');break;
+    case 'resume':{
+      const rows=await api('held');
+      if(!rows.length)return notify('No held sales.');
+      dialog('Resume sale',select('held',rows.map(r=>[r.id,r.label+' · '+stamp(r.updated)])),'resumeSale','Resume sale');
+      break;
+    }
     case 'clear':if(confirm(t('Clear all items from this sale?'))){s.cart=[];basket();}break;
     case 'charge':await charge();break;
     case 'print':return printReceipt();
@@ -225,12 +236,27 @@ export function scan(){
 }
 export async function registerSubmit(form,d){
   switch(form.id){
+    case 'holdSale':
+      if(!s.cart.length||s.held)return;
+      await api('held',{label:d.label,items:s.cart.map(({id,quantity,price})=>({id,quantity,price}))});
+      s.cart=[];$('#modal').close();basket();return;
+    case 'resumeSale':{
+      if(s.cart.length)return;
+      const held=(await api('held')).find(r=>r.id===d.held);
+      if(!held)throw Error('Held sale not found.');
+      s.cart=held.items.map(x=>{
+        const p=find(x.id);
+        if(!p)throw Error('Product not found.');
+        return {...p,quantity:x.quantity};
+      });
+      s.held=held.id;$('#modal').close();basket();return;
+    }
     case 'weight':setQuantity(find(form.dataset.product),Math.round(+d.weight*1000));$('#modal').close();return;
     case 'charge':
       if(expectedTotal===null)throw Error('Check cash and card amounts.');
       if(desktop)prefs.printer=d.Printer;
       prefs.print=(s.access.rules.printAfterPayment??!!d.print)?'yes':'no';await persist();
-      return pay({items:s.cart.map(({id,quantity,price})=>({id,quantity,price,serials:serialCodes(d['sn-'+id])})),cash:+d.cash,card:+(d.card||0),discount:+(d.discount||0),
+      return pay({held:s.held||null,items:s.cart.map(({id,quantity,price})=>({id,quantity,price,serials:serialCodes(d['sn-'+id])})),cash:+d.cash,card:+(d.card||0),discount:+(d.discount||0),
         percent:+(d.percent||0),applyOffers:!!d.offers,customer:d.customer||null,credit:+(d.credit||0),expectedTotal},s.access.rules.printAfterPayment??!!d.print);
     case 'refund':{
       const items=returnItems().map(x=>({id:x.id,quantity:x.take,price:x.price,serials:serialCodes(d['sn-'+x.id])}));

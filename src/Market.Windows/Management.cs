@@ -25,7 +25,7 @@ internal sealed partial class Register
             if(Form("Close shift",Stack(Text(x.Name+"  ·  "+T("Expected")+"  "+Cash(x.Expected),18,Green,true),
                 Field("Counted",count),difference),()=>store.CloseShift(Id,new(x.Id,Money(count))),"Close shift",focus:count))Navigate(page);
         }
-        return Box(Area(grid,Row(Btn("Open shift",Open,true),Btn("Close shift",CloseShift))));
+        return Box(Area(grid,Row(Btn("Open shift",Open,true),Btn("Close shift",CloseShift),Allowed("expenses","Add expense",ExpenseForm))));
     }
     void ChangePassword(Staff target)
     {

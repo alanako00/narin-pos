@@ -291,4 +291,80 @@ public sealed class ConfigurationTests : IDisposable
         Assert.Equal(previous,shop.GetBusinessSettings());
         Assert.Empty(Open(root).Configuration(owner).History);
     }
+
+    [Fact]
+    public void VersionTenUpgradePreservesOriginalRolesAndCreatesRestorableSnapshot()
+    {
+        var path = Directory.CreateDirectory(Path.Combine(root,"v10")).FullName;
+        var file = Path.Combine(path,"market.db");
+        using (var db = new SqliteConnection($"Data Source={file};Pooling=False"))
+        {
+            db.Open();
+            using var cmd = db.CreateCommand();
+            foreach (var name in new[]{"Schema","Upgrade","ExpandLimits","Operations","Credit","ReceiptSettings",
+                                      "Business","BusinessCustomization","Tracking","StoreFeatures"})
+            {
+                using var script = new StreamReader(typeof(Shop).Assembly.GetManifestResourceStream($"Market.Core.{name}.sql")!);
+                cmd.CommandText = script.ReadToEnd();
+                cmd.ExecuteNonQuery();
+            }
+            cmd.CommandText = """
+                INSERT INTO store VALUES(1,'prior','My shop');
+                INSERT INTO employee(id,name,hash,manager,supervisor) VALUES
+                    ('o','Owner','unused',1,0),('m','Manager','unused',0,1),('c','Clerk','unused',0,0);
+                """;
+            cmd.ExecuteNonQuery();
+        }
+        var migrated = new Shop(path);
+        Assert.True(migrated.Me("o").Owner);
+        Assert.Equal("Manager",migrated.AccessFor("m").Role);
+        Assert.True(migrated.AccessFor("m").Can("reports"));
+        Assert.Equal("Cashier",migrated.AccessFor("c").Role);
+        Assert.False(migrated.AccessFor("c").Can("reports"));
+        Assert.True(migrated.AccessFor("c").Can("checkout"));
+        Assert.Equal("prior",migrated.Configuration("o").Identity.Store);
+        var backup = Assert.Single(Directory.GetFiles(Path.Combine(path,"backups"),"before-configuration-*.db"));
+        using (var db = new SqliteConnection($"Data Source={backup};Mode=ReadOnly;Pooling=False"))
+        {
+            db.Open();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "PRAGMA user_version";
+            Assert.Equal(10L,cmd.ExecuteScalar());
+        }
+        var recovered = Shop.Restore(backup,Path.Combine(root,"recovered"));
+        Assert.True(recovered.Me("m").Manager);
+        Assert.Equal("prior",recovered.Configuration("o").Identity.Store);
+    }
+
+    [Fact]
+    public void DesktopExportChecksFollowTheActivePlanAndEmployee()
+    {
+        var session = new DesktopSession(shop,clock);
+        session.Handle("login",JsonSerializer.SerializeToElement(new Login("Owner","test-only-pass"),JsonSerializerOptions.Web));
+        session.RequireAction("catalogImport");
+        Apply(Plan());
+        Assert.Throws<UnauthorizedAccessException>(()=>session.RequireAction("catalogImport"));
+        Assert.Throws<UnauthorizedAccessException>(()=>session.RequireAction("reports"));
+        Assert.Throws<UnauthorizedAccessException>(()=>session.Excel("2026"));
+        Apply(Plan("mobile",2));
+        session.RequireAction("reports");
+        Assert.NotEmpty(session.Excel("2026"));
+    }
+
+    [Fact]
+    public void StartupRejectsCorruptRolesAndSignedHistory()
+    {
+        shop.SaveRole(owner,new("Viewer",["reports"]));
+        Apply(Plan());
+        using var db = new SqliteConnection($"Data Source={Path.Combine(root,"market.db")};Pooling=False");
+        db.Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "UPDATE employee_role SET permissions='invalid'";
+        cmd.ExecuteNonQuery();
+        Assert.Contains("DB-ROLE", Assert.Throws<StoreError>(()=>Open(root)).Message);
+        cmd.CommandText = "UPDATE employee_role SET permissions='[]';DROP TRIGGER configuration_immutable;UPDATE configuration_history SET document='{}'";
+        cmd.ExecuteNonQuery();
+        Assert.Throws<StoreError>(()=>Open(root));
+        Assert.Throws<StoreError>(()=>shop.Backup(owner));
+    }
 }

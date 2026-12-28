@@ -121,9 +121,9 @@ async function action(b){
     case 'close':modal.close();return;
     case 'fullscreen':return request('desktop/fullscreen');
     case 'excel':case 'detail':case 'nextRows':case 'pdf':case 'expense':return reportAction(cmd,key);
-    case 'add':case 'down':case 'charge':case 'category':case 'clear':case 'print':case 'refund':case 'receipt':
+    case 'hold':case 'resume':case 'add':case 'down':case 'charge':case 'category':case 'clear':case 'print':case 'refund':case 'receipt':
       return registerAction(cmd,key);
-    case 'serials':case 'product':case 'filter':case 'supplier':case 'rename':case 'newOrder':case 'addLine':
+    case 'supplierPayment':case 'serials':case 'product':case 'filter':case 'supplier':case 'rename':case 'newOrder':case 'addLine':
     case 'removeLine':case 'order':case 'receive':case 'cancelOrder':update=await inventoryAction(cmd,key,b);break;
     default:update=await adminAction(cmd,key,arg);
   }
@@ -138,12 +138,12 @@ async function submit(form){
     case 'auth':
       await api(s.store?'login':'setup',{...d,samples:!!d.samples});
       return refresh();
-    case 'charge':case 'refund':case 'weight':case 'find':
+    case 'holdSale':case 'resumeSale':case 'charge':case 'refund':case 'weight':case 'find':
       if(await registerSubmit(form,d))await refresh();
       return;
     case 'variantForm':case 'warrantyForm':case 'reminderForm':update=await storeFeatureSubmit(form,d);break;
     case 'issueInvoice':case 'findInvoice':case 'customReport':return insightSubmit(form,d);
-    case 'serialChange':case 'purchase':case 'product':case 'supplier':case 'rename':update=await inventorySubmit(form,d);break;
+    case 'supplierPayment':case 'serialChange':case 'purchase':case 'product':case 'supplier':case 'rename':update=await inventorySubmit(form,d);break;
     case 'expense':update=await saveExpense(d);break;
     case 'bulkPriceBatch':case 'stocktakeBatch':case 'catalogImport':case 'receiptDesign':update=await batchSubmit(form,d);break;
     case 'businessSettings':case 'businessCustomer':case 'businessRepayment':case 'businessOffer':update=await businessSubmit(form,d);break;

@@ -134,10 +134,10 @@ internal sealed class DesktopHost(PhotinoWindow window, DesktopSession session, 
                 var period=data.GetString()!;
                 return Save(session.Excel(period),period,"xlsx");
             case "desktop/catalog-template":
-                if(!session.RequireUser().Manager)throw new UnauthorizedAccessException();
+                session.RequireAction("catalogImport");
                 return Save(CatalogExcel.Template(),"products","xlsx");
             case "desktop/pdf":
-                if (!session.RequireUser().Manager) throw new UnauthorizedAccessException();
+                session.RequireAction("reports");
                 var bytes=data.GetProperty("content").GetBytesFromBase64();
                 if (!bytes.AsSpan().StartsWith("%PDF-"u8)) throw new StoreError("Invalid PDF.");
                 return Save(bytes,data.GetProperty("period").GetString()!,"pdf");

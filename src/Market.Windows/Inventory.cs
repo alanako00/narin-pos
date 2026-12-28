@@ -21,14 +21,17 @@ internal sealed partial class Register
     {
         var products=store.Catalog(Id);
         var query=Input("",205);
-        var filter=Choice(new[]{"All products","Low stock","Sold out","Expired","Expiring soon"}.Concat(business.SerialTracking?new[]{"Serial numbers"}:Array.Empty<string>()).Select(T),0,155);
+        var filters=new List<string>{"All products","Low stock","Sold out"};
+        if(business.ExpiryAlerts)filters.AddRange(["Expired","Expiring soon"]);
+        if(business.SerialTracking)filters.Add("Serial numbers");
+        var filter=Choice(filters.Select(T),0,155);
         var grid=Table("Product","Barcode","Category","Brand","Price (IQD)","Cost (IQD)","In stock","Status","Expiry");
         grid.SelectionMode=DataGridSelectionMode.Extended;
         var today=Today;var soon=DateTime.Today.AddDays(rights.Rules.ExpiryWarningDays).ToString("yyyy-MM-dd",Inv);
-        bool Include(Product p)=>filter.SelectedIndex switch{
-            1=>p.TrackStock&&p.Stock>0&&p.Stock<=p.Minimum,2=>p.TrackStock&&p.Stock==0,
-            3=>p.Expiry!=null&&string.CompareOrdinal(p.Expiry,today)<0,
-            4=>p.Expiry!=null&&string.CompareOrdinal(p.Expiry,today)>=0&&string.CompareOrdinal(p.Expiry,soon)<=0,5=>p.Serialized,_=>true};
+        bool Include(Product p)=>filters[filter.SelectedIndex] switch{
+            "Low stock"=>p.TrackStock&&p.Stock>0&&p.Stock<=p.Minimum,"Sold out"=>p.TrackStock&&p.Stock==0,
+            "Expired"=>p.Expiry!=null&&string.CompareOrdinal(p.Expiry,today)<0,
+            "Expiring soon"=>p.Expiry!=null&&string.CompareOrdinal(p.Expiry,today)>=0&&string.CompareOrdinal(p.Expiry,soon)<=0,"Serial numbers"=>p.Serialized,_=>true};
         void Filter()=>grid.ItemsSource=products.Where(p=>Matches(p,query.Text)&&Include(p))
             .Select(p=>Line(p,p.Name,p.Barcode,p.Category,p.Brand,p.Price,p.Cost,p.TrackStock?Qty(p.Stock,p.Weighted,p.UnitLabel):T("Service"),StockTag(p),p.Expiry)).ToList();
         query.TextChanged+=(_,_)=>Filter();
