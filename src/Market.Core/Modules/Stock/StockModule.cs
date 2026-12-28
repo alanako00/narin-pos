@@ -58,6 +58,14 @@ internal sealed class StockModule(IStoreTransactions store) : IStock, IStockPost
         return values;
     }
 
+    public IReadOnlySet<string> SerializedProducts(string user, IReadOnlyList<string> products)
+    {
+        using var db = store.Open(snapshot: true);
+        Authorize(db, user);
+        // Index lookups on just the current receipt keep the checkout independent of catalog size.
+        return products.Where(id => StockData.Serialized(db, id) == 1).ToHashSet(StringComparer.Ordinal);
+    }
+
     public List<SerialUnit> Serials(string user, string product)
     {
         using var db = store.Open();

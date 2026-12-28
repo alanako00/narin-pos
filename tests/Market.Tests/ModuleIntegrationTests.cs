@@ -90,6 +90,20 @@ public sealed class ModuleIntegrationTests : IDisposable
     }
 
     [Fact]
+    public void CheckoutReadsOnlyRequestedTrackingFlagsAndChecksSession()
+    {
+        var cashier = shop.AddStaff(owner, new("Cashier", "test-only-pass")).Id;
+        var other = shop.SaveProduct(owner, new(null, "002", "Cable", "Tech", 100, 300, 4, 0, null));
+        shop.SetBusinessSettings(owner, shop.GetBusinessSettings() with { SerialTracking = true });
+        shop.ChangeSerials(owner, new(product, Current.Revision, "enable", ["A", "B"]));
+        Assert.Empty(shop.SerializedProducts(cashier, [other]));
+        Assert.Equal(product, Assert.Single(shop.SerializedProducts(cashier, [other, product, product])));
+        Assert.Throws<UnauthorizedAccessException>(() => shop.Serials(cashier, product));
+        shop.SetActive(owner, cashier, false);
+        Assert.Throws<UnauthorizedAccessException>(() => shop.SerializedProducts(cashier, [product]));
+    }
+
+    [Fact]
     public void FailedReceivingLeavesPendingOrderCostAndSupplierBalanceUnchanged()
     {
         var supplier = shop.SaveSupplier(owner, new(null, "Parts", ""));

@@ -283,8 +283,8 @@ internal sealed partial class Register
         var body=Stack(Box(Stack(due,savings),Pale),offer,Split(Field("Discount (IQD)",discount),Field("Discount (%)",percent)),
             customerFields,Field("Card (IQD)",card),
             Field("Cash received (IQD)",cash),change,Field("Printer",mode),auto);
-        var tracking=store.Catalog(Id).Where(p=>p.Serialized).Select(p=>p.Id).ToHashSet();
-        var serials=cart.Where(x=>tracking.Contains(x.Product.Id)).ToDictionary(x=>x.Product.Id!,x=>SerialBox());
+        var tracking = store.SerializedProducts(Id, saleItems.Select(item => item.Id).ToArray());
+        var serials = tracking.ToDictionary(id => id, _ => SerialBox());
         foreach(var line in cart.Where(x=>serials.ContainsKey(x.Product.Id!)))
             body.Children.Add(Field(line.Product.DisplayName+" × "+line.Count+" · "+T("One serial per line"),serials[line.Product.Id!]));
         var operatorId=Id;
@@ -350,7 +350,7 @@ internal sealed partial class Register
     {
         var body=Stack(Text(T("Returned items go back into stock.")));
         var rows=r.Items!.Where(x=>x.Quantity>x.Returned).Select(x=>(sold:x,field:Input("0"))).ToList();
-        var tracking=store.Catalog(Id).Where(p=>p.Serialized).Select(p=>p.Id).ToHashSet();
+        var tracking = store.SerializedProducts(Id, rows.Select(row => row.sold.Id).ToArray());
         var serials=new Dictionary<string,TextBox>();
         foreach(var (sold,field) in rows)
         {

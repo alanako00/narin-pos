@@ -58,6 +58,7 @@ public interface IProducts
 
 public interface IStock
 {
+    IReadOnlySet<string> SerializedProducts(string user, IReadOnlyList<string> products);
     int CompleteStocktake(string user,IReadOnlyList<StockCount> counts);
     List<StocktakeSummary> Stocktakes(string user);
     List<StocktakeLine> StocktakeDetails(string user,string id);

@@ -97,6 +97,7 @@ public sealed class Shop : IStore
     public List<StocktakeSummary> Stocktakes(string user) => stock.Stocktakes(user);
     public List<StocktakeLine> StocktakeDetails(string user,string id) => stock.StocktakeDetails(user, id);
     public List<Movement> Movements(string user, string? product = null, int offset = 0) => stock.Movements(user, product, offset);
+    public IReadOnlySet<string> SerializedProducts(string user, IReadOnlyList<string> products) => stock.SerializedProducts(user, products);
     public List<SerialUnit> Serials(string user,string product) => stock.Serials(user, product);
     public void ChangeSerials(string user,SerialChange change) => stock.ChangeSerials(user, change);
 
