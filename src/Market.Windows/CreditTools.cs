@@ -62,7 +62,7 @@ internal sealed partial class Register
             void Repay(){if(RecordRepayment(customer.Id!,customer.Name)){if(Can("collect"))Front.Close();else Refresh();}}
             Refresh();
             Form("Customer statement",Stack(Text(customer.Name,22,Ink,true),balance,ledger,Btn("Record repayment",Repay,true)),width:800);
-            Load();
+            if(Can("collect"))Navigate("Customers");else Load();
         }
         OnOpen(grid,Statement);
         var buttons=Row(Btn("Customer statement",Statement,true));

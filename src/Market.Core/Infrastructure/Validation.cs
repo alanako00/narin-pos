@@ -43,6 +43,10 @@ internal static class Validation
         if (version >= 11)
         {
             reader ??= new();
+            if (db.Value<long>("SELECT EXISTS(SELECT 1 FROM role_assignment a JOIN employee e ON a.employee=e.id WHERE e.manager=1)") != 0)
+                throw new StoreError("[DB-ROLE] The owner cannot have a custom role.");
+            foreach (var value in db.Query("SELECT permissions FROM employee_role", r => r.GetString(0)))
+                ConfigurationReader.ReadPermissions(value);
             if (full) reader.CheckHistory(db);
             else reader.Load(db);
         }

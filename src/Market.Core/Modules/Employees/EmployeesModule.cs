@@ -24,7 +24,7 @@ internal sealed class EmployeesModule(IStoreTransactions store) : IEmployees, IE
             throw new StoreError("Incorrect username or password.");
         }
         store.Audit(db, entry.User.Id, "Sign in", entry.User.Name);
-        return entry.User;
+        return Authorize(db, entry.User.Id);
     }
 
     public void SignOut(string user)

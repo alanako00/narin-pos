@@ -30,9 +30,9 @@ internal sealed class PurchasesModule(IStoreTransactions store, IStockPosting st
 
     public List<Purchase> Orders(string user, int offset = 0)
     {
-        using var db = store.Open();
+        using var db = store.Open(snapshot: true);
         Demand(db, user, "purchasing", settlement: true);
-        var rows = PurchasesData.Orders(db, offset);
+        var rows = PurchasesData.Orders(db, offset, pendingOnly: !db.Enabled("purchasing"));
         foreach (var p in rows) p.Items.AddRange(OrderItems(db, p.Id));
         return rows;
     }

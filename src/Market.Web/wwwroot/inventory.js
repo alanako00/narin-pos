@@ -18,7 +18,7 @@ export function inventory(){
       `<strong>${esc(p.name)}</strong><small>${esc(p.barcode)} ${esc(p.brand)}</small>`,esc(p.category),fmt(p.cost),fmt(p.price),
       `<b class="${p.trackStock!==false&&p.stock<=p.minimum?'warn':''}">${p.trackStock===false?t('Service'):esc(units(p.stock,p))}</b>`,esc(p.expiry||'—')+`<small class="warn">${s.business?.expiryAlerts!==false?t(tag(p)):''}</small>`,
       esc(s.suppliers.find(x=>x.id===p.supplier)?.name||'—'),
-      tool('movements:'+p.id,'Receipts','Movements')+tool('product:'+p.id,'edit','Edit product')+
+      (can('inventory')?tool('movements:'+p.id,'Receipts','Movements'):'')+tool('product:'+p.id,'edit','Edit product')+
       (can('serialTracking')&&p.trackStock&&!p.weighted?btn('serials:'+p.id,'Serial numbers',p.serialized?'primary':'secondary'):'')]));
   if(filtered.length>s.limit)$('#stock').insertAdjacentHTML('beforeend',btn('more','Show more products','secondary'));
 }
@@ -33,7 +33,7 @@ function productForm(key){
     <div class="pair">${group('category','Category')}${group('brand','Brand')}</div>
     <div class="pair">${num('Unit cost (IQD)','cost',p?.cost)}${num('Sale price (IQD)','price',p?.price,1)}</div>
     <div class="pair">${num('Stock on hand','stock',p?qty(p.stock,p):0,0,limits.stock)}${num('Low-stock level','minimum',p?qty(p.minimum,p):5,0,limits.stock)}</div>
-    <div class="pair">${field('Expiry','expiry',p?.expiry,'type="date"')}<label>${t('Supplier')}${supplierSelect(p?.supplier)}</label></div>
+    <div class="pair">${field('Expiry','expiry',p?.expiry,'type="date"')}${can('purchasing')?`<label>${t('Supplier')}${supplierSelect(p?.supplier)}</label>`:''}</div>
     ${p?field('Stock adjustment reason','reason','','maxlength="120"'):''}
     ${hidden('id',p?.id)}${hidden('revision',p?.revision||0)}`,'product','Save product');
   if(p?.serialized)$('#product [name=stock]').readOnly=true;
@@ -45,7 +45,7 @@ function productForm(key){
   const track=$('[name=trackStock]');
   function updateTracking(){
     for(const name of ['stock','minimum','expiry','supplier']){
-      const el=$('#product [name='+name+']');el.disabled=!track.checked;
+      const el=$('#product [name='+name+']');if(!el)continue;el.disabled=!track.checked;
       if(!track.checked)el.value=['stock','minimum'].includes(name)?'0':'';
     }
     if(!p){unit.disabled=!track.checked;if(!track.checked)unit.value='item';unit.onchange();}

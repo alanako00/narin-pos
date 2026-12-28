@@ -14,7 +14,7 @@ internal sealed partial class Register
         {
             var file = new SaveFileDialog { FileName = "store-request.json", Filter = "JSON|*.json" };
             if (file.ShowDialog(Front) != true) return;
-            File.WriteAllText(file.FileName, JsonSerializer.Serialize(new { identity, revision = current.Revision }));
+            File.WriteAllText(file.FileName, JsonSerializer.Serialize(new { identity, revision = current.Revision }, OfflineConfiguration.Json));
         }
         void Import()
         {

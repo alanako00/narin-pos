@@ -61,6 +61,13 @@ internal sealed class ProductsModule(IStoreTransactions store, IStockPosting sto
             Brand = string.IsNullOrWhiteSpace(p.Brand) ? "" : Required(p.Brand, 60),
             UnitLabel = p.Weighted ? "" : string.IsNullOrWhiteSpace(p.UnitLabel) ? "" : Required(p.UnitLabel, 24)
         };
+        if ((p.Id != null || p.Supplier != null) &&
+            (!db.Enabled("purchasing") || !Permitted(db, Authorize(db, user), "purchasing")))
+        {
+            var saved = p.Id == null ? null : ProductsData.Supplier(db, p.Id);
+            if (p.Supplier != null && p.Supplier != saved) throw new UnauthorizedAccessException();
+            p = p with { Supplier = saved };
+        }
         store.Audit(db, user, p.Id == null ? "New product" : "Edit product", $"{p.Barcode} · {p.Name} · {p.Price} IQD");
         if (p.Id == null && p.Serialized) throw new StoreError("Save the product first, then assign serial numbers in Inventory.");
         if (p.Id == null) return InsertProduct(db, user, p, "box");

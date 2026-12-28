@@ -38,7 +38,7 @@ internal sealed class ConfigurationService(StoreDatabase store) : IConfiguration
                 return new RevisionInfo(r.GetInt64(0),old.Package,r.GetString(2),r.GetString(3),old.RollbackOf);
             });
         var roles = db.Connection.Query("SELECT name,permissions FROM employee_role ORDER BY name",
-            r => new EmployeeRole(r.GetString(0),JsonSerializer.Deserialize<string[]>(r.GetString(1))!));
+            r => new EmployeeRole(r.GetString(0),ConfigurationReader.ReadPermissions(r.GetString(1))));
         var assignments = db.Connection.Query("SELECT employee,role FROM role_assignment",
             r => new RoleAssignment(r.GetString(0),r.GetString(1)));
         return new(plan.Identity,plan.Revision,plan.Package,[..plan.Features],plan.Rules,

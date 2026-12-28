@@ -7,7 +7,7 @@ internal sealed class CustomersModule(IStoreTransactions store, IShiftPosting fi
 
     public List<Customer> Customers(string user)
     {
-        using var db = store.Open(); Demand(db, user, "customers", settlement: true);
+        using var db = store.Open(snapshot: true); Demand(db, user, "customers", settlement: true);
         var customers = CustomersData.Customers(db);
         return db.Enabled("customers") ? customers : customers.Where(c => c.Balance>0).ToList();
     }
@@ -24,7 +24,9 @@ internal sealed class CustomersModule(IStoreTransactions store, IShiftPosting fi
     });
     public List<CustomerEntry> CustomerLedger(string user, string customer)
     {
-        using var db = store.Open(); Demand(db, user, "customers", settlement: true);
+        using var db = store.Open(snapshot: true); Demand(db, user, "customers", settlement: true);
+        if (!db.Enabled("customers") && CustomerBalance(db, customer) <= 0)
+            throw new UnauthorizedAccessException();
         return CustomersData.Ledger(db, customer);
     }
     public void RequireCustomer(StoreSession db, string customer)

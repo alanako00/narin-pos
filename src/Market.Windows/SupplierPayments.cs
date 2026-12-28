@@ -16,7 +16,10 @@ internal sealed partial class Register
         {
             var amount=Input();var reason=Input(payment?"Payment":"Opening balance");
             if(Form(payment?"Record supplier payment":"Add supplier balance",Stack(Field("Amount",amount),Field("Reason",reason)),
-                ()=>store.SupplierAdjustment(Id,supplier.Id!,payment?-Money(amount):Money(amount),reason.Text),"Save",focus:amount))Load();
+                ()=>store.SupplierAdjustment(Id,supplier.Id!,payment?-Money(amount):Money(amount),reason.Text),"Save",focus:amount))
+            {
+                if(Can("settleOrders"))Front.Close();else Load();
+            }
         }
         Load();
         Form("Supplier payments",Stack(Text(supplier.Name,22,Ink,true),balance,grid,

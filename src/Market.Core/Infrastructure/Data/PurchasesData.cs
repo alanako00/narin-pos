@@ -26,11 +26,12 @@ internal static class PurchasesData
         SELECT product,quantity,cost,expiry FROM purchase_item WHERE purchase_id=@p0 ORDER BY rowid
         """, r => new OrderLine(r.GetString(0), r.GetInt32(1), r.GetInt64(2), r.IsDBNull(3) ? null : r.GetString(3)), id);
 
-    internal static List<Purchase> Orders(StoreSession db, int offset) =>
+    internal static List<Purchase> Orders(StoreSession db, int offset, bool pendingOnly) =>
         db.Connection.Query("""
             SELECT p.number,p.id,s.name,p.created,p.state FROM purchase p JOIN supplier s ON p.supplier=s.id
+            WHERE @p1=0 OR p.state='Pending'
             ORDER BY (p.state='Pending') DESC,p.number DESC LIMIT 100 OFFSET @p0
-            """, r => new Purchase(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), []), offset);
+            """, r => new Purchase(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), []), offset, pendingOnly);
 
     internal static int CompleteOrder(StoreSession db, string state, string user, string id, DateTimeOffset timestamp) =>
         db.Connection.Run("UPDATE purchase SET state=@p0,completed=@p1,completed_by=@p2 WHERE id=@p3 AND state='Pending'",

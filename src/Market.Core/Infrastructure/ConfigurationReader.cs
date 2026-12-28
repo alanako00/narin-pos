@@ -13,7 +13,7 @@ internal sealed class ConfigurationReader(Func<string, CustomerPlan>? verifier =
     internal CustomerPlan Verify(string document, Installation identity)
     {
         var cached = last;
-        if (cached?.Document != document)
+        if (cached == null || cached.Document != document)
         {
             cached = new Verified(document, verify(document));
             last = cached;
@@ -52,13 +52,27 @@ internal sealed class ConfigurationReader(Func<string, CustomerPlan>? verifier =
                 throw new StoreError("[DB-CONFIG] Invalid historical revision.");
     }
 
+    internal static string[] ReadPermissions(string encoded)
+    {
+        try
+        {
+            var permissions = JsonSerializer.Deserialize<string[]>(encoded);
+            RoleRules.Validate(permissions!);
+            return permissions!;
+        }
+        catch (Exception ex) when (ex is JsonException or StoreError)
+        {
+            throw new StoreError("[DB-ROLE] Invalid employee permissions.");
+        }
+    }
+
     internal static EmployeeRole Role(StoreSession db, Staff staff)
     {
         if (staff.Owner) return new("Owner", RoleRules.All);
         var role = db.Connection.Query("""
             SELECT a.role,r.permissions FROM role_assignment a LEFT JOIN employee_role r ON a.role=r.name
             WHERE a.employee=@p0
-            """, r => new EmployeeRole(r.GetString(0), JsonSerializer.Deserialize<string[]>(r.GetString(1))!), staff.Id)
+            """, r => new EmployeeRole(r.GetString(0), ReadPermissions(r.GetString(1))), staff.Id)
             .SingleOrDefault();
         if (role != null) return role;
         return staff.Manager ? new("Manager",RoleRules.All) : new("Cashier",RoleRules.Cashier);

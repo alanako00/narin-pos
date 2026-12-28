@@ -4,9 +4,10 @@ internal sealed class SuppliersModule(IStoreTransactions store) : ISuppliers, IS
 {
     public List<Supplier> Suppliers(string user)
     {
-        using var db = store.Open();
+        using var db = store.Open(snapshot: true);
         Demand(db, user, "purchasing", settlement: true);
-        return SuppliersData.Suppliers(db);
+        return db.Enabled("purchasing") ? SuppliersData.Suppliers(db)
+            : SuppliersData.Balances(db).Where(b => b.Balance > 0).Select(b => b.Supplier).ToList();
     }
 
     public string SaveSupplier(string user, Supplier s) => store.Write(db =>
@@ -31,14 +32,17 @@ internal sealed class SuppliersModule(IStoreTransactions store) : ISuppliers, IS
 
     public List<SupplierBalance> SupplierBalances(string user)
     {
-        using var db = store.Open();
+        using var db = store.Open(snapshot: true);
         Demand(db, user, "purchasing", settlement: true);
-        return SuppliersData.Balances(db);
+        var rows = SuppliersData.Balances(db);
+        return db.Enabled("purchasing") ? rows : rows.Where(b => b.Balance > 0).ToList();
     }
     public List<SupplierEntry> SupplierLedger(string user, string supplier)
     {
-        using var db = store.Open();
+        using var db = store.Open(snapshot: true);
         Demand(db, user, "purchasing", settlement: true);
+        if (!db.Enabled("purchasing") && SupplierOutstanding(db, supplier) <= 0)
+            throw new UnauthorizedAccessException();
         return SuppliersData.Ledger(db, supplier);
     }
     public void SupplierAdjustment(string user, string supplier, long amount, string reason) => store.Write(db =>

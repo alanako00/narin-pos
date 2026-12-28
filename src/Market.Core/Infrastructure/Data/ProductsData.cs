@@ -36,6 +36,9 @@ internal static class ProductsData
             WarrantyMonths: options ? r.GetInt32(19) : 0));
     }
 
+    internal static string? Supplier(StoreSession db, string product) =>
+        db.Connection.Value<string>("SELECT supplier FROM product WHERE id=@p0", product);
+
     internal static long Stock(StoreSession db, Product p) =>
         db.Connection.Value<long>("SELECT stock FROM product WHERE id=@p0", p.Id);
 

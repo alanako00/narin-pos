@@ -38,7 +38,7 @@ internal sealed class ReportingModule(IStoreTransactions store, IShiftPosting fi
     public DashboardData Dashboard(string user)
     {
         using var db = store.Open(snapshot: true);
-        Demand(db, user, "dashboard");
+        var actor = Demand(db, user, "dashboard");
         var now = store.Now;
         var today = Day(now);
         var days = Daily(db, Day(now.AddDays(-6)), today).ToDictionary(x => x.Day);
@@ -50,8 +50,8 @@ internal sealed class ReportingModule(IStoreTransactions store, IShiftPosting fi
         return new(week[^1], week,
             ReportingData.LowStock(db),
             ReportingData.OutOfStock(db),
-            ReportingData.Receivables(db),
-            ReportingData.Payables(db));
+            db.Enabled("customers") && Permitted(db, actor, "customers") ? ReportingData.Receivables(db) : 0,
+            db.Enabled("purchasing") && Permitted(db, actor, "purchasing") ? ReportingData.Payables(db) : 0);
     }
 
     static readonly Dictionary<string, Func<Summary, long>> Metrics = new()
