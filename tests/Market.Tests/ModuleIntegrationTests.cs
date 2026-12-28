@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Market.Core;
+using Market.Desktop;
 using Microsoft.Data.Sqlite;
 using Xunit;
 
@@ -148,6 +150,33 @@ public sealed class ModuleIntegrationTests : IDisposable
         Assert.Equal(0, Assert.Single(shop.Report(owner, "2026")).Profit);
         Assert.Equal(2, Current.Stock);
         Assert.Throws<StoreError>(() => shop.PreviewRefund(owner, request));
+    }
+
+    [Fact]
+    public void DesktopBridgeQuotesWithoutPostingAndRejectsStaleDiscounts()
+    {
+        var session = new DesktopSession(shop, new Clock());
+        static JsonElement Input(object value) => JsonSerializer.SerializeToElement(value, JsonSerializerOptions.Web);
+        session.Handle("login", Input(new Login("Owner", "test-only-pass")));
+        Item[] items = [new(product, 1, 1000)];
+        var request = Input(new QuoteRequest(items, 0, 10, true));
+        var first = Assert.IsType<SaleQuote>(session.Handle("quote", request));
+        Assert.Equal(900, first.Total);
+        shop.SavePromotion(owner, new(product, 20, "2026-12-26", "2026-12-27"));
+        var payment = new Payment(Guid.NewGuid(), items, 900, Percent: 10, ApplyOffers: true, ExpectedTotal: first.Total);
+        Assert.Throws<StoreError>(() => session.Handle("pay", Input(payment)));
+        Assert.Empty(shop.History(owner));
+        Assert.Equal(2, Current.Stock);
+        var revised = Assert.IsType<SaleQuote>(session.Handle("quote", request));
+        Assert.Equal(720, revised.Total);
+        var sale = Assert.IsType<Receipt>(session.Handle("pay", Input(payment with { ExpectedTotal = revised.Total })));
+        Assert.Equal(180, sale.Change);
+        var refund = Input(new RefundRequest(sale.Id, items));
+        Assert.Equal(new RefundQuote(720, 0, 0), session.Handle("refund-quote", refund));
+        Assert.Single(shop.History(owner));
+        Assert.Equal(1, Current.Stock);
+        session.Handle("logout");
+        Assert.Throws<SessionExpiredException>(() => session.Handle("refund-quote", refund));
     }
 
     [Fact]
