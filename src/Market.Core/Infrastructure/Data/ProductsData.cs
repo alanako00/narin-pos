@@ -40,68 +40,68 @@ internal static class ProductsData
         db.Connection.Value<long>("SELECT stock FROM product WHERE id=@p0", p.Id);
 
     internal static long Serialized(StoreSession db, Product p) =>
-        db.Connection.Value<long>("SELECT serialized FROM product WHERE id=@p0",p.Id);
+        db.Connection.Value<long>("SELECT serialized FROM product WHERE id=@p0", p.Id);
 
     internal static int UpdateProduct(StoreSession db, Product p) =>
         db.Connection.Run("""
             UPDATE product SET name=@p0,barcode=@p1,category=@p2,cost=@p3,price=@p4,stock=@p5,
                 minimum=@p6,supplier=@p7,brand=@p10,expiry=@p11,unit_label=@p13,revision=revision+1 WHERE id=@p8 AND revision=@p9 AND weighted=@p12 AND track_stock=@p14
-            """, Required(p.Name), Required(p.Barcode, 64), Required(p.Category, 40), p.Cost, p.Price,
-            p.Stock, p.Minimum, p.Supplier, p.Id, p.Revision, p.Brand, p.Expiry, p.Weighted,p.UnitLabel,p.TrackStock);
+            """, p.Name, p.Barcode, p.Category, p.Cost, p.Price,
+            p.Stock, p.Minimum, p.Supplier, p.Id, p.Revision, p.Brand, p.Expiry, p.Weighted, p.UnitLabel, p.TrackStock);
 
     internal static int InsertProduct(StoreSession db, string id, Product p, string art) =>
         db.Connection.Run("""
             INSERT INTO product(id,barcode,name,category,cost,price,stock,minimum,supplier,art,brand,weighted,expiry,unit_label,track_stock)
             VALUES(@p0,@p1,@p2,@p3,@p4,@p5,@p6,@p7,@p8,@p9,@p10,@p11,@p12,@p13,@p14)
-            """, id, Required(p.Barcode, 64), Required(p.Name), Required(p.Category, 40),
-            p.Cost, p.Price, p.Stock, p.Minimum, p.Supplier, art, p.Brand, p.Weighted, p.Expiry,p.UnitLabel,p.TrackStock);
+            """, id, p.Barcode, p.Name, p.Category,
+            p.Cost, p.Price, p.Stock, p.Minimum, p.Supplier, art, p.Brand, p.Weighted, p.Expiry, p.UnitLabel, p.TrackStock);
 
-    internal static int RenameGroup(StoreSession db, string field, Rename input, int size) =>
+    internal static int RenameGroup(StoreSession db, string field, string after, string before) =>
         db.Connection.Run(field switch
         {
             "brand" => "UPDATE product SET brand=@p0,revision=revision+1 WHERE brand=@p1",
             "category" => "UPDATE product SET category=@p0,revision=revision+1 WHERE category=@p1",
             _ => throw new StoreError("Unknown field.")
         },
-            Required(input.After, size), Required(input.Before, size));
+            after, before);
 
     internal static byte[]? Image(StoreSession db, string product) =>
-        db.Connection.Value<byte[]>("SELECT image FROM product_image WHERE product=@p0",product);
+        db.Connection.Value<byte[]>("SELECT image FROM product_image WHERE product=@p0", product);
 
     internal static long ProductCount(StoreSession db, string product) =>
-        db.Connection.Value<long>("SELECT count(*) FROM product WHERE id=@p0",product);
+        db.Connection.Value<long>("SELECT count(*) FROM product WHERE id=@p0", product);
 
     internal static int RemoveImage(StoreSession db, string product) =>
-        db.Connection.Run("DELETE FROM product_image WHERE product=@p0",product);
+        db.Connection.Run("DELETE FROM product_image WHERE product=@p0", product);
 
     internal static int StoreImage(StoreSession db, string product, byte[]? image) =>
-        db.Connection.Run("INSERT INTO product_image VALUES(@p0,@p1) ON CONFLICT(product) DO UPDATE SET image=excluded.image",product,image);
+        db.Connection.Run("INSERT INTO product_image VALUES(@p0,@p1) ON CONFLICT(product) DO UPDATE SET image=excluded.image", product, image);
 
     internal static long VariantExists(StoreSession db, string family, string choice, VariantInput input) =>
         db.Connection.Value<long>("SELECT EXISTS(SELECT 1 FROM variant WHERE family=@p0 AND choice=@p1 AND product IS NOT @p2)",
-            family,choice,input.Product);
+            family, choice, input.Product);
 
     internal static long TrackedCount(StoreSession db, string id) =>
-        db.Connection.Value<long>("SELECT count(*) FROM product WHERE id=@p0 AND track_stock=1",id);
+        db.Connection.Value<long>("SELECT count(*) FROM product WHERE id=@p0 AND track_stock=1", id);
 
     internal static string? OldVariantName(StoreSession db, string id) =>
         db.Connection.Value<string>("""
             SELECT v.family || ' · ' || v.choice FROM variant v JOIN product p ON p.id=v.product
             WHERE v.product=@p0 AND p.name=v.family || ' · ' || v.choice
-            """,id);
+            """, id);
 
-    internal static int RenameProduct(StoreSession db, string family, string choice, string id) =>
-        db.Connection.Run("UPDATE product SET name=@p0 WHERE id=@p1",Required(family+" · "+choice),id);
+    internal static int RenameProduct(StoreSession db, string name, string id) =>
+        db.Connection.Run("UPDATE product SET name=@p0 WHERE id=@p1", name, id);
 
     internal static int SaveVariant(StoreSession db, string id, string family, string choice) =>
         db.Connection.Run("""
             INSERT INTO variant(product,family,choice) VALUES(@p0,@p1,@p2)
             ON CONFLICT(product) DO UPDATE SET family=excluded.family,choice=excluded.choice
-            """,id,family,choice);
+            """, id, family, choice);
 
     internal static int TouchRevision(StoreSession db, string id) =>
-        db.Connection.Run("UPDATE product SET revision=revision+1 WHERE id=@p0",id);
+        db.Connection.Run("UPDATE product SET revision=revision+1 WHERE id=@p0", id);
 
     internal static int UnlinkVariant(StoreSession db, string product) =>
-        db.Connection.Run("DELETE FROM variant WHERE product=@p0",product);
+        db.Connection.Run("DELETE FROM variant WHERE product=@p0", product);
 }

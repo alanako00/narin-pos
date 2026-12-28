@@ -21,7 +21,7 @@ internal static class ReportingData
             SUM(credit),SUM(cash_repayments),SUM(card_repayments)
         FROM activity GROUP BY day ORDER BY day DESC
         """, r => new Summary(r.GetString(0), r.GetInt32(1), r.GetInt64(2), r.GetInt64(3), r.GetInt64(4),
-            r.GetInt64(5), r.GetInt64(6), r.GetInt64(7),r.GetInt64(8),r.GetInt64(9),r.GetInt64(10)), start, end);
+            r.GetInt64(5), r.GetInt64(6), r.GetInt64(7), r.GetInt64(8), r.GetInt64(9), r.GetInt64(10)), start, end);
 
     internal static List<Leader> BestSellers(StoreSession db, string start, string end) =>
         db.Connection.Query("""
@@ -29,12 +29,12 @@ internal static class ReportingData
               p.weighted,SUM(CASE WHEN r.original IS NULL THEN l.net ELSE -l.net END) sales,p.unit_label
             FROM receipt r JOIN line l ON l.receipt=r.id JOIN product p ON p.id=l.product
             WHERE r.day BETWEEN @p0 AND @p1 GROUP BY p.id ORDER BY sales DESC,p.name
-            """, r => new Leader(r.GetString(0), r.GetString(1), r.GetInt64(2), r.GetBoolean(3), r.GetInt64(4),r.GetString(5)), start, end);
+            """, r => new Leader(r.GetString(0), r.GetString(1), r.GetInt64(2), r.GetBoolean(3), r.GetInt64(4), r.GetString(5)), start, end);
 
     internal static List<StockValue> Valuation(StoreSession db) =>
         db.Connection.Query("SELECT name,barcode,stock,weighted,cost,unit_label FROM product WHERE track_stock=1 ORDER BY name",
             r => new StockValue(r.GetString(0), r.GetString(1), r.GetInt64(2), r.GetBoolean(3), r.GetInt64(4),
-                Round(r.GetInt64(2) * r.GetInt64(4), r.GetBoolean(3) ? 1000 : 1),r.GetString(5)));
+                MoneyMath.LineValue(r.GetInt32(2), r.GetInt64(4), r.GetBoolean(3)), r.GetString(5)));
 
     internal static List<ExpenseRow> Expenses(StoreSession db, string start, string end) =>
         db.Connection.Query("""

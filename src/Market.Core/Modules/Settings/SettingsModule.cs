@@ -8,47 +8,49 @@ internal sealed class SettingsModule(IStoreTransactions store) : ISettings, ISet
         return SettingsData.StoreName(db);
     }
 
-    public void SaveBusiness(StoreSession db,BusinessSettings b)
+    public void SaveBusiness(StoreSession db, BusinessSettings b)
     {
-        string description=string.IsNullOrWhiteSpace(b.Type)?"":Required(b.Type,80);
+        string description = string.IsNullOrWhiteSpace(b.Type) ? "" : Required(b.Type, 80);
         SettingsData.SaveSettings(db, description, b);
     }
     public BusinessSettings GetBusinessSettings()
     {
-        using var db=store.Open();
-        string name=SettingsData.StoreName(db)??"";
-        var logo=SettingsData.Logo(db);
+        using var db = store.Open();
+        string name = SettingsData.StoreName(db) ?? "";
+        var logo = SettingsData.Logo(db);
         return SettingsData.Settings(db, name, logo)
-            .SingleOrDefault()??new BusinessSettings(name,Logo:logo);
+            .SingleOrDefault() ?? new BusinessSettings(name, Logo: logo);
     }
-    public void SetBusinessSettings(string user,BusinessSettings settings)=>store.Write(db=>{
-        RequireOwner(db,user);
-        if(!settings.SerialTracking && SettingsData.HasSerialized(db)!=0)
+    public void SetBusinessSettings(string user, BusinessSettings settings) => store.Write(db =>
+    {
+        RequireOwner(db, user);
+        if (!settings.SerialTracking && SettingsData.HasSerialized(db) != 0)
             throw new StoreError("Turn off tracking for each serialized product in Inventory first.");
-        if(settings.Logo is {Length:<1 or >1048576})throw new StoreError("Image must be smaller than 1 MB.");
-        SettingsData.StoreTitle(db, settings);
-        SaveBusiness(db,settings);
+        if (settings.Logo is { Length: < 1 or > 1048576 }) throw new StoreError("Image must be smaller than 1 MB.");
+        SettingsData.StoreTitle(db, Required(settings.Name));
+        SaveBusiness(db, settings);
         SettingsData.StoreLogo(db, settings);
-        store.Audit(db,user,"Business settings",settings.Type??"");
+        store.Audit(db, user, "Business settings", settings.Type ?? "");
         return true;
     });
 
     public ReceiptSettings GetReceiptSettings(string user)
     {
-        using var db=store.Open();Authorize(db,user);
+        using var db = store.Open(); Authorize(db, user);
         return SettingsData.ReceiptSettings(db)
-            .SingleOrDefault()??new ReceiptSettings();
+            .SingleOrDefault() ?? new ReceiptSettings();
     }
-    public void SetReceiptSettings(string user,ReceiptSettings settings)=>store.Write(db=>{
-        RequireOwner(db,user);
-        string Clean(string value,int limit)
+    public void SetReceiptSettings(string user, ReceiptSettings settings) => store.Write(db =>
+    {
+        RequireOwner(db, user);
+        string Clean(string value, int limit)
         {
-            if(string.IsNullOrWhiteSpace(value))return "";
-            return Required(value,limit);
+            if (string.IsNullOrWhiteSpace(value)) return "";
+            return Required(value, limit);
         }
-        if(settings.Logo is {Length: <1 or >1048576})throw new StoreError("Image must be smaller than 1 MB.");
-        SettingsData.SaveReceipt(db, new ReceiptSettings(Clean(settings.Title,80),Clean(settings.Address,160),Clean(settings.Phone,60),Clean(settings.Footer,160),settings.Logo));
-        store.Audit(db,user,"Receipt settings","Updated");
+        if (settings.Logo is { Length: < 1 or > 1048576 }) throw new StoreError("Image must be smaller than 1 MB.");
+        SettingsData.SaveReceipt(db, new ReceiptSettings(Clean(settings.Title, 80), Clean(settings.Address, 160), Clean(settings.Phone, 60), Clean(settings.Footer, 160), settings.Logo));
+        store.Audit(db, user, "Receipt settings", "Updated");
         return true;
     });
 }

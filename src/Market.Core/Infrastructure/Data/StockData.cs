@@ -16,31 +16,31 @@ internal static class StockData
                 r.GetString(5), r.IsDBNull(6) ? null : r.GetInt64(6)), product == null ? [offset] : [offset, product]);
 
     internal static int BeginCount(StoreSession db, string id, string user, DateTimeOffset timestamp) =>
-        db.Connection.Run("INSERT INTO stocktake VALUES(@p0,@p1,@p2)",id,user,timestamp.ToString("O"));
+        db.Connection.Run("INSERT INTO stocktake VALUES(@p0,@p1,@p2)", id, user, timestamp.ToString("O"));
 
     internal static List<(int Stock, int Revision, string Barcode, string Name, bool Weighted, long Cost)> CountSnapshot(StoreSession db, StockCount count) =>
         db.Connection.Query("SELECT stock,revision,barcode,name,weighted,cost FROM product WHERE id=@p0 AND track_stock=1",
-                r=>(Stock:r.GetInt32(0),Revision:r.GetInt32(1),Barcode:r.GetString(2),Name:r.GetString(3),Weighted:r.GetBoolean(4),Cost:r.GetInt64(5)),count.Product);
+                r => (Stock: r.GetInt32(0), Revision: r.GetInt32(1), Barcode: r.GetString(2), Name: r.GetString(3), Weighted: r.GetBoolean(4), Cost: r.GetInt64(5)), count.Product);
 
     internal static long Serialized(StoreSession db, string id) =>
         db.Connection.Value<long>("SELECT serialized FROM product WHERE id=@p0", id);
 
     internal static int SetCount(StoreSession db, StockCount count) =>
-        db.Connection.Run("UPDATE product SET stock=@p0,revision=revision+1 WHERE id=@p1",count.Quantity,count.Product);
+        db.Connection.Run("UPDATE product SET stock=@p0,revision=revision+1 WHERE id=@p1", count.Quantity, count.Product);
 
     internal static int AddCountLine(StoreSession db, string id, StockCount count, (int Stock, int Revision, string Barcode, string Name, bool Weighted, long Cost) p, long value) =>
         db.Connection.Run("INSERT INTO stocktake_line VALUES(@p0,@p1,@p2,@p3,@p4,@p5,@p6,@p7,@p8)",
-                id,count.Product,p.Barcode,p.Name,p.Stock,count.Quantity,p.Weighted,p.Cost,value);
+                id, count.Product, p.Barcode, p.Name, p.Stock, count.Quantity, p.Weighted, p.Cost, value);
 
     internal static List<StocktakeSummary> Stocktakes(StoreSession db) =>
         db.Connection.Query("""
             SELECT s.id,e.name,s.occurred,(SELECT count(*) FROM stocktake_line WHERE stocktake=s.id)
             FROM stocktake s JOIN employee e ON e.id=s.employee ORDER BY s.occurred DESC
-            """,r=>new StocktakeSummary(r.GetString(0),r.GetString(1),r.GetString(2),r.GetInt32(3)));
+            """, r => new StocktakeSummary(r.GetString(0), r.GetString(1), r.GetString(2), r.GetInt32(3)));
 
     internal static List<StocktakeLine> Counts(StoreSession db, string id) =>
         db.Connection.Query("SELECT barcode,name,previous,actual,weighted,cost,value FROM stocktake_line WHERE stocktake=@p0 ORDER BY name",
-            r=>new StocktakeLine(r.GetString(0),r.GetString(1),r.GetInt32(2),r.GetInt32(3),r.GetBoolean(4),r.GetInt64(5),r.GetInt64(6)),id);
+            r => new StocktakeLine(r.GetString(0), r.GetString(1), r.GetInt32(2), r.GetInt32(3), r.GetBoolean(4), r.GetInt64(5), r.GetInt64(6)), id);
 
     internal static List<SerialUnit> SerialUnits(StoreSession db, string product) =>
         db.Connection.Query("""
@@ -58,7 +58,7 @@ internal static class StockData
         db.Connection.Query("""
             SELECT stock,serialized,name FROM product
             WHERE id=@p0 AND revision=@p1 AND track_stock=1 AND weighted=0
-            """, r => (Stock:r.GetInt32(0), Active:r.GetBoolean(1), Name:r.GetString(2)), id, change.Revision);
+            """, r => (Stock: r.GetInt32(0), Active: r.GetBoolean(1), Name: r.GetString(2)), id, change.Revision);
 
     internal static int RemoveAvailable(StoreSession db, string id) =>
         db.Connection.Run("DELETE FROM serial_unit WHERE product=@p0 AND sale IS NULL", id);
@@ -83,7 +83,7 @@ internal static class StockData
 
     internal static List<(long Stock, long Cost, string? Expiry, bool Weighted)> ProductStock(StoreSession db, OrderLine item) =>
         db.Connection.Query("SELECT stock,cost,expiry,weighted FROM product WHERE id=@p0",
-                r => (Stock: r.GetInt64(0), Cost: r.GetInt64(1), Expiry: r.IsDBNull(2) ? null : r.GetString(2), Weighted:r.GetBoolean(3)), item.Product);
+                r => (Stock: r.GetInt64(0), Cost: r.GetInt64(1), Expiry: r.IsDBNull(2) ? null : r.GetString(2), Weighted: r.GetBoolean(3)), item.Product);
 
     internal static int ReceiveStock(StoreSession db, OrderLine item, long cost, string id) =>
         db.Connection.Run("""

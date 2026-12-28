@@ -15,36 +15,37 @@ internal sealed class StockModule(IStoreTransactions store) : IStock, IStockPost
         return StockData.Movements(db, product, offset);
     }
 
-    public int CompleteStocktake(string user,IReadOnlyList<StockCount> counts)=>store.Write(db=>{
-        Authorize(db,user,true);
-        if(counts.Count==0||counts.Count>20000||counts.Select(x=>x.Product).Distinct().Count()!=counts.Count||
-            counts.Any(x=>x.Quantity<0||x.Quantity>StoreLimits.Stock))throw new StoreError("Check product quantities and duplicates.");
-        var id=Key();
+    public int CompleteStocktake(string user, IReadOnlyList<StockCount> counts) => store.Write(db =>
+    {
+        Authorize(db, user, true);
+        if (counts.Count == 0 || counts.Count > 20000 || counts.Select(x => x.Product).Distinct().Count() != counts.Count ||
+            counts.Any(x => x.Quantity < 0 || x.Quantity > StoreLimits.Stock)) throw new StoreError("Check product quantities and duplicates.");
+        var id = Key();
         StockData.BeginCount(db, id, user, store.Now);
-        foreach(var count in counts)
+        foreach (var count in counts)
         {
-            var previous=StockData.CountSnapshot(db, count);
-            if(previous.Count!=1||previous[0].Revision!=count.Revision)throw new StoreError("Stock or product details changed. Refresh before editing.");
-            var p=previous[0];
-            if(count.Quantity!=p.Stock && StockData.Serialized(db, count.Product)==1)
+            var previous = StockData.CountSnapshot(db, count);
+            if (previous.Count != 1 || previous[0].Revision != count.Revision) throw new StoreError("Stock or product details changed. Refresh before editing.");
+            var p = previous[0];
+            if (count.Quantity != p.Stock && StockData.Serialized(db, count.Product) == 1)
                 throw new StoreError("Use Serial numbers to change tracked stock.");
             StockData.SetCount(db, count);
-            int delta=count.Quantity-p.Stock;
-            long value=Round((decimal)delta*p.Cost,p.Weighted?1000:1);
+            int delta = count.Quantity - p.Stock;
+            long value = MoneyMath.LineValue(delta, p.Cost, p.Weighted);
             StockData.AddCountLine(db, id, count, p, value);
-            Move(db,user,count.Product,delta,"Stocktaking");
+            Move(db, user, count.Product, delta, "Stocktaking");
         }
-        store.Audit(db,user,"Stocktaking",$"{counts.Count} counted products");
+        store.Audit(db, user, "Stocktaking", $"{counts.Count} counted products");
         return counts.Count;
     });
     public List<StocktakeSummary> Stocktakes(string user)
     {
-        using var db=store.Open();Authorize(db,user,true);
+        using var db = store.Open(); Authorize(db, user, true);
         return StockData.Stocktakes(db);
     }
-    public List<StocktakeLine> StocktakeDetails(string user,string id)
+    public List<StocktakeLine> StocktakeDetails(string user, string id)
     {
-        using var db=store.Open();Authorize(db,user,true);
+        using var db = store.Open(); Authorize(db, user, true);
         return StockData.Counts(db, id);
     }
 
@@ -146,9 +147,9 @@ internal sealed class StockModule(IStoreTransactions store) : IStock, IStockPost
     }
     static void ReceiveSerials(StoreSession db, OrderLine item, Receiving? input)
     {
-        if (StockData.Serialized(db, item.Product)==1)
-            AddUnits(db,item.Product,Codes(input?.Serials?.GetValueOrDefault(item.Product),item.Quantity));
-        else if(input?.Serials?.ContainsKey(item.Product)==true)
+        if (StockData.Serialized(db, item.Product) == 1)
+            AddUnits(db, item.Product, Codes(input?.Serials?.GetValueOrDefault(item.Product), item.Quantity));
+        else if (input?.Serials?.ContainsKey(item.Product) == true)
             throw new StoreError("Tracking is off for this product.");
     }
 

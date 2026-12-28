@@ -48,7 +48,7 @@ internal sealed class FinanceModule(IStoreTransactions store) : IFinance, IShift
         if (cost.Id == Guid.Empty || cost.Amount is <= 0 or > StoreLimits.OpeningCashOrExpense) throw new StoreError("Invalid expense.");
         var now = store.Now;
         var shift = cost.Drawer ? EnsureShift(db, user, now) : null;
-        FinanceData.InsertExpense(db, cost, user, now, shift);
+        FinanceData.InsertExpense(db, cost with { Reason = Required(cost.Reason, 120) }, user, now, shift);
         store.Audit(db, user, "Expense", $"{cost.Reason} · {cost.Amount} IQD");
         return true;
     });

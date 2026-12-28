@@ -6,8 +6,8 @@ internal sealed class SetupModule(IStoreTransactions store, IProductSetup produc
     {
         if (SetupData.StoreCount(db) > 0)
             throw new StoreError("Store already configured.");
-        SetupData.InsertStore(db, setup);
-        settings.SaveBusiness(db,new BusinessSettings(setup.Store,setup.BusinessType));
+        SetupData.InsertStore(db, Required(setup.Store));
+        settings.SaveBusiness(db, new BusinessSettings(setup.Store, setup.BusinessType));
         var owner = employees.CreateUser(db, new(setup.Name, setup.Password), true);
         if (setup.Samples)
             foreach (var p in Samples)

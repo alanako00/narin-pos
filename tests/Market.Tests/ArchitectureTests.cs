@@ -82,6 +82,13 @@ public sealed class ArchitectureTests
             }
         }
         foreach (var path in Directory.GetFiles(Path.Combine(Core(), "Infrastructure"), "*.cs", SearchOption.AllDirectories))
-            Assert.DoesNotContain("Market.Core.Modules.", File.ReadAllText(path));
+        {
+            var code = File.ReadAllText(path);
+            Assert.DoesNotContain("Market.Core.Modules.", code);
+            if (Path.GetFileName(path) is not ("StoreDatabase.cs" or "StoreSession.cs"))
+                Assert.DoesNotMatch(@"\b(BeginTransaction|Commit|Rollback)\s*\(", code);
+            if (Path.GetFileName(path).EndsWith("Data.cs", StringComparison.Ordinal))
+                Assert.DoesNotMatch(@"\b(Required|RequireItems|Expiry|Authorize)\s*\(", code);
+        }
     }
 }

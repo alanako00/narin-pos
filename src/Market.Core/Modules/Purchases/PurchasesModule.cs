@@ -18,7 +18,7 @@ internal sealed class PurchasesModule(IStoreTransactions store, IStockPosting st
         {
             if (PurchasesData.TrackedCount(db, line) != 1)
                 throw new StoreError("Choose a stock-tracked product.");
-            PurchasesData.AddLine(db, id, line);
+            PurchasesData.AddLine(db, id, line with { Expiry = Expiry(line.Expiry) });
         }
         store.Audit(db, user, "Purchase order", "#" + no);
         return no;
@@ -35,13 +35,13 @@ internal sealed class PurchasesModule(IStoreTransactions store, IStockPosting st
         return rows;
     }
 
-    public bool FinishOrder(string user, string id, bool receive, Receiving? input=null) => store.Write(db =>
+    public bool FinishOrder(string user, string id, bool receive, Receiving? input = null) => store.Write(db =>
     {
         Authorize(db, user, true);
         var state = receive ? "Received" : "Cancelled";
         if (PurchasesData.CompleteOrder(db, state, user, id, store.Now) != 1) throw new StoreError("This order is no longer pending.");
         var no = PurchasesData.OrderNumber(db, id);
-        long purchaseCost=0;
+        long purchaseCost = 0;
         if (receive)
         {
             foreach (var item in OrderItems(db, id))

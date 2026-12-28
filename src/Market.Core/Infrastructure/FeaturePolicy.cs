@@ -10,11 +10,17 @@ internal interface IFeaturePolicy
 
 internal sealed class StoreFeaturePolicy : IFeaturePolicy
 {
-    public void Require(StoreSession db,string user,Feature feature)
+    public void Require(StoreSession db, string user, Feature feature)
     {
-        Authorize(db,user,true);
-        var enabled=db.Connection.Query("SELECT warranty_tracking,product_variants,customers AND debt_reminders FROM business_settings",
-            r=>r.GetBoolean((int)feature)).SingleOrDefault();
-        if(!enabled)throw new StoreError("Enable this feature in Business settings.");
+        Authorize(db, user, true);
+        var sql = feature switch
+        {
+            Feature.Warranties => "SELECT warranty_tracking FROM business_settings",
+            Feature.Variants => "SELECT product_variants FROM business_settings",
+            Feature.Reminders => "SELECT customers AND debt_reminders FROM business_settings",
+            _ => throw new ArgumentOutOfRangeException(nameof(feature))
+        };
+        if (db.Connection.Value<long>(sql) != 1)
+            throw new StoreError("Enable this feature in Business settings.");
     }
 }

@@ -42,7 +42,7 @@ internal sealed class BackupService(Connections connections, string file, TimePr
             {
                 using var old = Connect(path, true);
                 Check(old, true, allowUninitialized);
-                if(old.Value<string>("SELECT branch FROM store")!=db.Value<string>("SELECT branch FROM store"))
+                if (old.Value<string>("SELECT branch FROM store") != db.Value<string>("SELECT branch FROM store"))
                     throw new StoreError("Backup belongs to another store.");
             }
             if (!manual) lastBackupDay = day;
@@ -57,7 +57,7 @@ internal sealed class BackupService(Connections connections, string file, TimePr
         {
             using (var copy = Connect(tmp))
             {
-                if(!OperatingSystem.IsWindows())File.SetUnixFileMode(tmp,UnixFileMode.UserRead|UnixFileMode.UserWrite);
+                if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(tmp, UnixFileMode.UserRead | UnixFileMode.UserWrite);
                 db.BackupDatabase(copy);
                 copy.Run("PRAGMA journal_mode=DELETE");
                 Check(copy, true, allowUninitialized);
@@ -70,21 +70,21 @@ internal sealed class BackupService(Connections connections, string file, TimePr
 
     public string AutomaticBackup(string folder)
     {
-        using var db=connections.Open();
-        var branch=db.Value<string>("SELECT branch FROM store");
-        if(string.IsNullOrEmpty(branch))throw new StoreError("Set up your store first.");
-        if(branch.Length>80||branch.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c!='-'&&c!='_'))
+        using var db = connections.Open();
+        var branch = db.Value<string>("SELECT branch FROM store");
+        if (string.IsNullOrEmpty(branch)) throw new StoreError("Set up your store first.");
+        if (branch.Length > 80 || branch.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-' && c != '_'))
             throw new StoreError("Invalid store identifier.");
-        if(!Directory.Exists(folder))throw new StoreError("Backup folder is unavailable.");
-        lock(backupLock)
+        if (!Directory.Exists(folder)) throw new StoreError("Backup folder is unavailable.");
+        lock (backupLock)
         {
-            var path=Path.Combine(folder,$"narin-{branch}-{Now:yyyy-MM-dd-HH}.db");
-            if(!File.Exists(path))CopyVerified(db,path);
+            var path = Path.Combine(folder, $"narin-{branch}-{Now:yyyy-MM-dd-HH}.db");
+            if (!File.Exists(path)) CopyVerified(db, path);
             else
             {
-                using var existing=Connect(path,true);
-                Check(existing,true);
-                if(existing.Value<string>("SELECT branch FROM store")!=branch)throw new StoreError("Backup belongs to another store.");
+                using var existing = Connect(path, true);
+                Check(existing, true);
+                if (existing.Value<string>("SELECT branch FROM store") != branch) throw new StoreError("Backup belongs to another store.");
             }
             return path;
         }

@@ -16,7 +16,7 @@ internal sealed class EmployeesModule(IStoreTransactions store) : IEmployees, IE
     public Staff SignIn(Login login)
     {
         using var db = store.Open();
-        var entry = EmployeesData.Credentials(db, login).SingleOrDefault();
+        var entry = EmployeesData.Credentials(db, Required(login.Name, 40)).SingleOrDefault();
         if (entry.User == null || login.Password is not { Length: > 0 and <= 128 } ||
             Hasher.VerifyHashedPassword(entry.User.Id, entry.Hash, login.Password) == PasswordVerificationResult.Failed)
         {
@@ -42,14 +42,6 @@ internal sealed class EmployeesModule(IStoreTransactions store) : IEmployees, IE
         EmployeesData.InsertEmployee(db, id, name, manager, Hasher.HashPassword(id, login.Password));
         return new Staff(id, name, manager, true, manager);
     }
-
-    public Staff AddCashier(string user, Login login) => store.Write(db =>
-    {
-        RequireOwner(db, user);
-        var created = CreateUser(db, login, false);
-        store.Audit(db, user, "New cashier", created.Name);
-        return created;
-    });
 
     public bool SetActive(string user, string id, bool active) => store.Write(db =>
     {
@@ -119,7 +111,7 @@ internal sealed class EmployeesModule(IStoreTransactions store) : IEmployees, IE
 
     public bool Recover(Reset reset) => store.Write(db =>
     {
-        var owner = EmployeesData.RecoveryAccount(db, reset).SingleOrDefault();
+        var owner = EmployeesData.RecoveryAccount(db, Required(reset.Name, 40)).SingleOrDefault();
         if (owner.Id == null || reset.Code is not { Length: 48 } ||
            Hasher.VerifyHashedPassword(owner.Id, owner.Code, reset.Code.ToUpperInvariant()) == PasswordVerificationResult.Failed)
             throw new StoreError("Invalid recovery code or username.");

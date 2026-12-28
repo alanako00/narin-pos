@@ -68,21 +68,21 @@ internal sealed class StoreDatabase : IStoreTransactions
         {
             ExecuteScript(db, "ReceiptSettings");
         }
-        if (version<=6)
+        if (version <= 6)
         {
-            ExecuteScript(db,"Business");
+            ExecuteScript(db, "Business");
         }
-        if(version<=7)
+        if (version <= 7)
         {
-            ExecuteScript(db,"BusinessCustomization");
+            ExecuteScript(db, "BusinessCustomization");
         }
-        if(version<=8)
+        if (version <= 8)
         {
-            ExecuteScript(db,"Tracking");
+            ExecuteScript(db, "Tracking");
         }
-        if(version<=9)
+        if (version <= 9)
         {
-            ExecuteScript(db,"StoreFeatures");
+            ExecuteScript(db, "StoreFeatures");
             if (version > 0) Audit(db, null, "Upgrade", $"Schema {version} to 10");
             Check(db, true, allowUninitialized: true);
         }

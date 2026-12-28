@@ -18,34 +18,34 @@ internal sealed class PaymentsModule(IStoreTransactions store, ISalePosting sale
             if (previous != request) throw new StoreError("This payment reference has already been used.");
             return sales.Details(db, id);
         }
-        if(payment.Held!=null&&(refund||PaymentsData.HeldCount(db, payment, user)!=1))
+        if (payment.Held != null && (refund || PaymentsData.HeldCount(db, payment, user) != 1))
             throw new StoreError("Held sale not found.");
         var now = store.Now;
         var original = refund ? sales.Details(db, payment.Original!) : null;
-        if (original?.Original != null || (refund && (payment.Discount != 0 || payment.Card != 0||payment.Credit!=0||payment.Percent!=0||payment.Customer!=null)))
+        if (original?.Original != null || (refund && (payment.Discount != 0 || payment.Card != 0 || payment.Credit != 0 || payment.Percent != 0 || payment.Customer != null)))
             throw new StoreError("Refunds must use the original sale.");
         var (lines, quote) = sales.Price(db, payment.Items, original, payment.Discount, payment.Percent, payment.ApplyOffers, Day(now));
         var total = quote.Total;
-        if(payment.ExpectedTotal!=null&&payment.ExpectedTotal!=total)throw new StoreError("Prices or offers changed. Review the payment again.");
+        if (payment.ExpectedTotal != null && payment.ExpectedTotal != total) throw new StoreError("Prices or offers changed. Review the payment again.");
         if (total <= 0) throw new StoreError("Combine small returns into one refund worth at least 1 IQD.");
         var customer = original == null ? payment.Customer : original.Customer;
         if (customer != null) customers.RequireCustomer(db, customer);
         var (cash, card, credit) = (payment.Cash, payment.Card, payment.Credit);
         if (original != null) (cash, card, credit) = RefundAmounts(db, original, total);
-        if (card < 0 || card > total || credit<0||credit>total-card||(credit>0&&customer==null)||
-            cash < total - card-credit || cash > StoreLimits.Tender - card-credit || (credit>0&&cash!=total-card-credit))
+        if (card < 0 || card > total || credit < 0 || credit > total - card || (credit > 0 && customer == null) ||
+            cash < total - card - credit || cash > StoreLimits.Tender - card - credit || (credit > 0 && cash != total - card - credit))
             throw new StoreError("Check cash and card amounts.");
         var shift = finance.EnsureShift(db, user, now);
         PaymentsData.AddReceipt(db, id, user, payment, now, total, cash, card, credit, request, shift, quote, customer);
-        for (int i=0; i<lines.Count; i++)
+        for (int i = 0; i < lines.Count; i++)
         {
             PaymentsData.AddLine(db, id, lines[i]);
             stock.PostLine(db, user, id, lines[i], payment.Items[i], original);
         }
-        if(!refund)sales.IssueWarranties(db,id,Day(now));
+        if (!refund) sales.IssueWarranties(db, id, Day(now));
         var result = sales.Details(db, id);
-        if(credit>0)customers.RecordCredit(db,user,customer!,refund?-credit:credit,refund?"Credit return":"Credit sale",id);
-        if(payment.Held!=null)PaymentsData.RemoveHeld(db, payment, user);
+        if (credit > 0) customers.RecordCredit(db, user, customer!, refund ? -credit : credit, refund ? "Credit return" : "Credit sale", id);
+        if (payment.Held != null) PaymentsData.RemoveHeld(db, payment, user);
         store.Audit(db, user, refund ? "Refund" : "Sale", $"#{result.Number} · {total} IQD · {payment.Discount} off");
         return result;
     });

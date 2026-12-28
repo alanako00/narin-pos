@@ -12,50 +12,52 @@ internal sealed class SuppliersModule(IStoreTransactions store) : ISuppliers, IS
     public string SaveSupplier(string user, Supplier s) => store.Write(db =>
     {
         Authorize(db, user, true);
-        store.Audit(db, user, "Supplier", Required(s.Name));
+        var name = Required(s.Name);
+        store.Audit(db, user, "Supplier", name);
         var phone = string.IsNullOrWhiteSpace(s.Phone) ? "" : Required(s.Phone, 40);
         if (s.Id != null)
         {
-            if (SuppliersData.UpdateSupplier(db, s, phone) != 1)
+            if (SuppliersData.UpdateSupplier(db, s.Id, name, phone) != 1)
                 throw new StoreError("Supplier not found.");
             return s.Id;
         }
         var id = Key();
-        SuppliersData.InsertSupplier(db, id, s, phone);
+        SuppliersData.InsertSupplier(db, id, name, phone);
         return id;
     });
 
-    static long SupplierOutstanding(StoreSession db,string supplier)=>
+    static long SupplierOutstanding(StoreSession db, string supplier) =>
         SuppliersData.Balance(db, supplier);
 
     public List<SupplierBalance> SupplierBalances(string user)
     {
-        using var db=store.Open();
-        Authorize(db,user,true);
+        using var db = store.Open();
+        Authorize(db, user, true);
         return SuppliersData.Balances(db);
     }
-    public List<SupplierEntry> SupplierLedger(string user,string supplier)
+    public List<SupplierEntry> SupplierLedger(string user, string supplier)
     {
-        using var db=store.Open();
-        Authorize(db,user,true);
+        using var db = store.Open();
+        Authorize(db, user, true);
         return SuppliersData.Ledger(db, supplier);
     }
-    public void SupplierAdjustment(string user,string supplier,long amount,string reason)=>store.Write(db=>{
-        Authorize(db,user,true);
-        if(amount==0||amount>StoreLimits.Tender||amount< -StoreLimits.Tender)
+    public void SupplierAdjustment(string user, string supplier, long amount, string reason) => store.Write(db =>
+    {
+        Authorize(db, user, true);
+        if (amount == 0 || amount > StoreLimits.Tender || amount < -StoreLimits.Tender)
             throw new StoreError("Invalid supplier amount.");
-        if(SuppliersData.SupplierCount(db, supplier)!=1)
+        if (SuppliersData.SupplierCount(db, supplier) != 1)
             throw new StoreError("Supplier not found.");
-        AddSupplierEntry(db,user,supplier,amount,Required(reason,120),null);
+        AddSupplierEntry(db, user, supplier, amount, Required(reason, 120), null);
         return true;
     });
-    public void AddSupplierEntry(StoreSession db,string user,string supplier,long amount,string reason,string? purchase)
+    public void AddSupplierEntry(StoreSession db, string user, string supplier, long amount, string reason, string? purchase)
     {
-        if(amount==0)return;
-        var balance=SupplierOutstanding(db,supplier);
-        if(amount<0&&balance< -amount)throw new StoreError("Payment exceeds supplier balance.");
-        if(amount>0&&balance>long.MaxValue-amount)throw new StoreError("Supplier balance exceeds the limit.");
+        if (amount == 0) return;
+        var balance = SupplierOutstanding(db, supplier);
+        if (amount < 0 && balance < -amount) throw new StoreError("Payment exceeds supplier balance.");
+        if (amount > 0 && balance > long.MaxValue - amount) throw new StoreError("Supplier balance exceeds the limit.");
         SuppliersData.AddEntry(db, supplier, user, amount, reason, purchase, store.Now);
-        store.Audit(db,user,"Supplier balance",reason);
+        store.Audit(db, user, "Supplier balance", reason);
     }
 }

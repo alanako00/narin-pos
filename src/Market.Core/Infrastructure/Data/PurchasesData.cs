@@ -16,7 +16,7 @@ internal static class PurchasesData
         db.Connection.Value<long>("SELECT count(*) FROM product WHERE id=@p0 AND track_stock=1", line.Product);
 
     internal static int AddLine(StoreSession db, string id, OrderLine line) =>
-        db.Connection.Run("INSERT INTO purchase_item VALUES(@p0,@p1,@p2,@p3,@p4)", id, line.Product, line.Quantity, line.Cost, Expiry(line.Expiry));
+        db.Connection.Run("INSERT INTO purchase_item VALUES(@p0,@p1,@p2,@p3,@p4)", id, line.Product, line.Quantity, line.Cost, line.Expiry);
 
     internal static List<OrderLine> Lines(StoreSession db, string id) =>
         db.Connection.Query("""
@@ -34,5 +34,5 @@ internal static class PurchasesData
                 state, timestamp.ToString("O"), user, id);
 
     internal static string? OrderSupplier(StoreSession db, string id) =>
-        db.Connection.Value<string>("SELECT supplier FROM purchase WHERE id=@p0",id);
+        db.Connection.Value<string>("SELECT supplier FROM purchase WHERE id=@p0", id);
 }

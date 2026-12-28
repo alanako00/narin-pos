@@ -47,17 +47,17 @@ internal static class Validation
             """) != 0)
             throw new StoreError("[DB-STOCK] Product stock disagrees with movement history. Preserve the files and reconcile before recovery.");
         if (version >= 9) CheckSerials(db);
-        if(version>=10 && db.Value<long>("""
+        if (version >= 10 && db.Value<long>("""
             SELECT EXISTS(SELECT 1 FROM warranty w JOIN receipt r ON r.id=w.receipt
                 WHERE r.original IS NOT NULL OR w.expires<r.day OR date(w.expires) IS NOT w.expires)
             OR EXISTS(SELECT 1 FROM debt_reminder d JOIN receipt r ON r.id=d.receipt
                 WHERE r.original IS NOT NULL OR r.credit<=0 OR d.due<r.day OR date(d.due) IS NOT d.due)
-            """)!=0)throw new StoreError("Invalid warranty or debt reminder.");
+            """) != 0) throw new StoreError("Invalid warranty or debt reminder.");
 
         var amount = version == 1 ? "quantity*price" : "net";
         if (db.Value<long>($"SELECT count(*) FROM receipt r WHERE total<>COALESCE((SELECT SUM({amount}) FROM line WHERE receipt=r.id),0)") != 0)
             throw new StoreError("[DB-RECEIPT] A receipt total differs from its line amounts.");
-        if(version>=2 && db.Value<long>("""
+        if (version >= 2 && db.Value<long>("""
             SELECT EXISTS(SELECT 1 FROM receipt f JOIN receipt s ON s.id=f.original
                 WHERE s.original IS NOT NULL)
             OR EXISTS(SELECT 1 FROM receipt f JOIN line b ON b.receipt=f.id
@@ -66,7 +66,7 @@ internal static class Validation
                 HAVING a.quantity IS NULL OR SUM(b.quantity)>a.quantity OR SUM(b.net)>a.net OR SUM(b.basis)>a.basis)
             OR EXISTS(SELECT 1 FROM receipt f JOIN receipt s ON s.id=f.original
                 GROUP BY f.original HAVING SUM(f.total)>s.total OR SUM(f.card)>s.card)
-            """)!=0)throw new StoreError("[DB-REFUND] A refund does not reconcile with its original sale.");
+            """) != 0) throw new StoreError("[DB-REFUND] A refund does not reconcile with its original sale.");
         // Account-wide balances alone cannot prove that a refund belongs to this sale.
         if (version >= 5 && db.Value<long>("""
             SELECT EXISTS(SELECT 1 FROM receipt f JOIN receipt s ON s.id=f.original
@@ -74,22 +74,22 @@ internal static class Validation
                 HAVING SUM(f.credit)>s.credit OR MAX(f.customer IS NOT s.customer)=1)
             """) != 0)
             throw new StoreError("[DB-REFUND] Refunds exceed the original credit or refer to a different customer.");
-        if(version>=4 && db.Value<long>("""
+        if (version >= 4 && db.Value<long>("""
             SELECT EXISTS(SELECT 1 FROM supplier_ledger GROUP BY supplier HAVING SUM(amount)<0)
-            """)!=0)throw new StoreError("Invalid supplier balance.");
-        if(version>=5 && db.Value<long>("""
+            """) != 0) throw new StoreError("Invalid supplier balance.");
+        if (version >= 5 && db.Value<long>("""
             SELECT EXISTS(SELECT 1 FROM receipt WHERE card+credit>total)
             OR EXISTS(SELECT 1 FROM customer_ledger l LEFT JOIN receipt r ON r.id=l.receipt WHERE
                 (l.receipt IS NULL AND (l.shift_id IS NULL OR l.amount<>-l.cash-l.card)) OR
                 (l.receipt IS NOT NULL AND (l.shift_id IS NOT NULL OR l.cash<>0 OR l.card<>0 OR r.credit=0)))
-            """)!=0)throw new StoreError("Invalid payment or repayment balance.");
-        if(version>=5&&(db.Value<long>("""
+            """) != 0) throw new StoreError("Invalid payment or repayment balance.");
+        if (version >= 5 && (db.Value<long>("""
             SELECT count(*) FROM receipt r WHERE credit>0 AND
               (customer IS NULL OR NOT EXISTS(SELECT 1 FROM customer_ledger l WHERE l.receipt=r.id
                AND l.customer=r.customer AND l.amount=CASE WHEN r.original IS NULL THEN r.credit ELSE -r.credit END))
-            """)!=0||db.Value<long>("""
+            """) != 0 || db.Value<long>("""
             SELECT count(*) FROM (SELECT customer FROM customer_ledger GROUP BY customer HAVING SUM(amount)<0)
-            """)!=0))throw new StoreError("Invalid customer balance.");
+            """) != 0)) throw new StoreError("Invalid customer balance.");
     }
 
     static void CheckSerials(SqliteConnection db)

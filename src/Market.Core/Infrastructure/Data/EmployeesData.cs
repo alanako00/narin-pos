@@ -2,9 +2,9 @@ namespace Market.Core.Infrastructure;
 
 internal static class EmployeesData
 {
-    internal static List<(Staff User, string Hash)> Credentials(StoreSession db, Login login) =>
+    internal static List<(Staff User, string Hash)> Credentials(StoreSession db, string name) =>
         db.Connection.Query("SELECT id,name,manager,active,supervisor,epoch,recovery IS NOT NULL,hash FROM employee WHERE name=@p0 AND active=1",
-            r => (User: ReadStaff(r), Hash: r.GetString(7)), Required(login.Name, 40));
+            r => (User: ReadStaff(r), Hash: r.GetString(7)), name);
 
     internal static long StoreCount(StoreSession db) =>
         db.Connection.Value<long>("SELECT COUNT(*) FROM store");
@@ -41,7 +41,7 @@ internal static class EmployeesData
     internal static int SetPassword(StoreSession db, string id, string hash) =>
         db.Connection.Run("UPDATE employee SET hash=@p0,epoch=epoch+1,recovery=NULL WHERE id=@p1", hash, id);
 
-    internal static List<(string Id, string Code)> RecoveryAccount(StoreSession db, Reset reset) =>
+    internal static List<(string Id, string Code)> RecoveryAccount(StoreSession db, string name) =>
         db.Connection.Query("SELECT id,recovery FROM employee WHERE manager=1 AND active=1 AND name=@p0 AND recovery IS NOT NULL",
-            r => (Id: r.GetString(0), Code: r.GetString(1)), Required(reset.Name, 40));
+            r => (Id: r.GetString(0), Code: r.GetString(1)), name);
 }

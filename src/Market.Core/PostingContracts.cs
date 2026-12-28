@@ -1,7 +1,7 @@
 namespace Market.Core;
 
 // Operations that join an existing transaction. No participant can commit a partial sale.
-internal sealed record SaleLine(string Id, string Name, string Barcode, int Quantity, long Price, long Cost, long Net, long Basis,bool TrackStock,string UnitLabel);
+internal sealed record SaleLine(string Id, string Name, string Barcode, int Quantity, long Price, long Cost, long Net, long Basis, bool TrackStock, string UnitLabel);
 
 internal interface IStockPosting
 {
@@ -18,12 +18,12 @@ internal interface IShiftPosting
 
 internal interface ISupplierPosting
 {
-    void AddSupplierEntry(StoreSession db,string user,string supplier,long amount,string reason,string? purchase);
+    void AddSupplierEntry(StoreSession db, string user, string supplier, long amount, string reason, string? purchase);
 }
 
 internal interface ISettingsSetup
 {
-    void SaveBusiness(StoreSession db,BusinessSettings b);
+    void SaveBusiness(StoreSession db, BusinessSettings b);
 }
 
 internal interface IEmployeeSetup
@@ -33,9 +33,9 @@ internal interface IEmployeeSetup
 
 internal interface ICustomerPosting
 {
-    void RequireCustomer(StoreSession db,string customer);
-    long CustomerBalance(StoreSession db,string customer);
-    void RecordCredit(StoreSession db,string user,string customer,long amount,string reason,string receipt);
+    void RequireCustomer(StoreSession db, string customer);
+    long CustomerBalance(StoreSession db, string customer);
+    void RecordCredit(StoreSession db, string user, string customer, long amount, string reason, string receipt);
 }
 
 internal interface IProductSetup
@@ -46,7 +46,7 @@ internal interface IProductSetup
 internal interface ISalePosting
 {
     Receipt Details(StoreSession db, string id);
-    void IssueWarranties(StoreSession db,string receipt,string day);
+    void IssueWarranties(StoreSession db, string receipt, string day);
     (List<SaleLine> Lines, SaleQuote Quote) Price(StoreSession db, Item[] items, Receipt? original,
         long discount, int percent, bool offers, string day);
 }
