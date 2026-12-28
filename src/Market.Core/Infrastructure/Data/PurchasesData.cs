@@ -2,6 +2,9 @@ namespace Market.Core.Infrastructure;
 
 internal static class PurchasesData
 {
+    internal static bool IsSerialized(StoreSession db, string product) =>
+        db.Connection.Value<long>("SELECT serialized FROM product WHERE id=@p0", product)==1;
+
     internal static long SupplierCount(StoreSession db, Order order) =>
         db.Connection.Value<long>("SELECT count(*) FROM supplier WHERE id=@p0", order.Supplier);
 

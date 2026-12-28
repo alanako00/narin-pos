@@ -24,7 +24,8 @@ internal sealed class SettingsModule(IStoreTransactions store) : ISettings, ISet
     public void SetBusinessSettings(string user, BusinessSettings settings) => store.Write(db =>
     {
         RequireOwner(db, user);
-        if (!settings.SerialTracking && SettingsData.HasSerialized(db) != 0)
+        Switches.Check(settings, db.Plan);
+        if (db.Plan.Features.Contains("serialTracking") && !settings.SerialTracking && SettingsData.HasSerialized(db) != 0)
             throw new StoreError("Turn off tracking for each serialized product in Inventory first.");
         if (settings.Logo is { Length: < 1 or > 1048576 }) throw new StoreError("Image must be smaller than 1 MB.");
         SettingsData.StoreTitle(db, Required(settings.Name));

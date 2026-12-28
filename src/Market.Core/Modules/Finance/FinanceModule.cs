@@ -6,6 +6,7 @@ internal sealed class FinanceModule(IStoreTransactions store) : IFinance, IShift
     {
         using var db = store.Open();
         var staff = Authorize(db, user);
+        staff = staff with { Manager = Permitted(db,staff,"shifts.manage") };
         return FinanceData.ShiftHistory(db, staff, user);
     }
 
@@ -34,6 +35,7 @@ internal sealed class FinanceModule(IStoreTransactions store) : IFinance, IShift
     public Shift CloseShift(string user, CloseCount count) => store.Write(db =>
     {
         var staff = Authorize(db, user);
+        staff = staff with { Manager = Permitted(db,staff,"shifts.manage") };
         if (count.Amount is < 0 or > StoreLimits.Tender) throw new StoreError("Invalid closing cash.");
         if (FinanceData.CloseShift(db, count, user, staff, store.Now) != 1)
             throw new StoreError("Unable to close this shift.");
@@ -44,7 +46,7 @@ internal sealed class FinanceModule(IStoreTransactions store) : IFinance, IShift
 
     public bool Spend(string user, Expense cost) => store.Write(db =>
     {
-        Authorize(db, user, true);
+        Demand(db, user, "expenses");
         if (cost.Id == Guid.Empty || cost.Amount is <= 0 or > StoreLimits.OpeningCashOrExpense) throw new StoreError("Invalid expense.");
         var now = store.Now;
         var shift = cost.Drawer ? EnsureShift(db, user, now) : null;

@@ -61,3 +61,5 @@ export async function api(path,data){
   if(!response.ok)throw Error(result?.error||'Check the entered values and try again.');
   return result;
 }
+
+export const can=action=>state.access?.actions.includes(action)===true;

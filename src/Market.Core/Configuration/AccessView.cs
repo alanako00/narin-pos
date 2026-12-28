@@ -2,6 +2,13 @@ namespace Market.Core;
 
 public sealed record AccessView(string Role, string[] Actions, BusinessRules Rules, string Package, long Revision)
 {
+    public BusinessSettings Project(BusinessSettings b) => b with
+    {
+        Customers = Can("customers"), Purchasing = Can("purchasing"), DebtReminders = Can("debtReminders"),
+        ProductVariants = Can("productVariants"), WarrantyTracking = Can("warrantyTracking"),
+        HeldSales = Can("heldSales"), Stocktaking = Can("stocktaking"), SerialTracking = Can("serialTracking"),
+        BarcodeLabels = Can("barcodeLabels"), ProductImages = Can("productImages")
+    };
     public bool Can(string action) => Actions.Contains(action, StringComparer.Ordinal);
 }
 

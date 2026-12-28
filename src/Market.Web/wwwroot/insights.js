@@ -1,3 +1,4 @@
+import {can} from './ui.js';
 import {desktop,request} from './platform.js';
 import {$,state as s,t,esc,btn,fmt,money,stamp,serial,units,field,tick,dialog,api,table,toolbar} from './ui.js';
 import {receiptLogo} from './batch.js';
@@ -7,8 +8,8 @@ async function dashboard(){
   const metrics=[['Sales',fmt(d.sales)],['Net sales',money(d.net)],['Refunds',money(d.refunds)],['After expenses',money(d.afterExpenses)],
     ['Cash',money(d.cash)],['Card',money(d.card)],['Low stock',fmt(data.lowStock)],['Sold out',fmt(data.soldOut)]];
   const balances=[];
-  if(s.business?.customers!==false)balances.push(['Customer balances',money(data.receivables)]);
-  if(s.business?.purchasing!==false)balances.push(['Supplier balances',money(data.payables)]);
+  if(can('customers'))balances.push(['Customer balances',money(data.receivables)]);
+  if(can('purchasing'))balances.push(['Supplier balances',money(data.payables)]);
   const cards=rows=>rows.map(([title,value])=>`<div class="panel">${t(title)}<h2>${value}</h2></div>`).join('');
   $('#view').innerHTML=toolbar(t('Today')+' · '+esc(d.day),btn('page:Dashboard','Refresh','secondary')+btn('page:Custom reports','Custom reports','primary'))+
     `<div class="stats">${cards(metrics)}</div><div class="stats">${cards(balances)}</div>`+

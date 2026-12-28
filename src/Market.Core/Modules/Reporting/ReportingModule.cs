@@ -17,7 +17,7 @@ internal sealed class ReportingModule(IStoreTransactions store, IShiftPosting fi
     public List<Summary> Report(string user, string period)
     {
         using var db = store.Open();
-        Authorize(db, user, true);
+        Demand(db, user, "reports");
         var (start, end) = Range(period);
         return Daily(db, start, end);
     }
@@ -25,7 +25,7 @@ internal sealed class ReportingModule(IStoreTransactions store, IShiftPosting fi
     public Overview Overview(string user, string period)
     {
         using var db = store.Open(snapshot: true);
-        Authorize(db, user, true);
+        Demand(db, user, "reports");
         var (start, end) = Range(period);
         var days = Daily(db, start, end);
         var best = ReportingData.BestSellers(db, start, end);
@@ -38,7 +38,7 @@ internal sealed class ReportingModule(IStoreTransactions store, IShiftPosting fi
     public DashboardData Dashboard(string user)
     {
         using var db = store.Open(snapshot: true);
-        Authorize(db, user, true);
+        Demand(db, user, "dashboard");
         var now = store.Now;
         var today = Day(now);
         var days = Daily(db, Day(now.AddDays(-6)), today).ToDictionary(x => x.Day);
@@ -76,7 +76,7 @@ internal sealed class ReportingModule(IStoreTransactions store, IShiftPosting fi
     public ReportTable CustomReport(string user, ReportRequest input)
     {
         using var db = store.Open();
-        Authorize(db, user, true);
+        Demand(db, user, "customReports");
         static DateOnly Parse(string date) => DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture,
             DateTimeStyles.None, out var day) ? day : throw new StoreError("Choose a valid date range.");
         if (Parse(input.From) > Parse(input.To)) throw new StoreError("Choose a valid date range.");

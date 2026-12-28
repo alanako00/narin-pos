@@ -4,7 +4,7 @@ internal sealed class PurchasesModule(IStoreTransactions store, IStockPosting st
 {
     public long OrderStock(string user, Order order) => store.Write(db =>
     {
-        Authorize(db, user, true);
+        Demand(db, user, "purchasing");
         if (order.Id == Guid.Empty || order.Items is not { Length: > 0 and <= StoreLimits.TransactionLines } ||
            order.Items.Any(i => i == null || i.Quantity is < 1 or > StoreLimits.Stock || i.Cost is < 0 or > StoreLimits.UnitPrice) ||
            order.Items.DistinctBy(x => x.Product).Count() != order.Items.Length)
@@ -18,6 +18,8 @@ internal sealed class PurchasesModule(IStoreTransactions store, IStockPosting st
         {
             if (PurchasesData.TrackedCount(db, line) != 1)
                 throw new StoreError("Choose a stock-tracked product.");
+            if (!db.Enabled("serialTracking") && PurchasesData.IsSerialized(db,line.Product))
+                throw new StoreError("Enable serial tracking before ordering additional serialized stock.");
             PurchasesData.AddLine(db, id, line with { Expiry = Expiry(line.Expiry) });
         }
         store.Audit(db, user, "Purchase order", "#" + no);
@@ -29,7 +31,7 @@ internal sealed class PurchasesModule(IStoreTransactions store, IStockPosting st
     public List<Purchase> Orders(string user, int offset = 0)
     {
         using var db = store.Open();
-        Authorize(db, user, true);
+        Demand(db, user, "purchasing", settlement: true);
         var rows = PurchasesData.Orders(db, offset);
         foreach (var p in rows) p.Items.AddRange(OrderItems(db, p.Id));
         return rows;
@@ -37,7 +39,7 @@ internal sealed class PurchasesModule(IStoreTransactions store, IStockPosting st
 
     public bool FinishOrder(string user, string id, bool receive, Receiving? input = null) => store.Write(db =>
     {
-        Authorize(db, user, true);
+        Demand(db, user, "purchasing", settlement: true);
         var state = receive ? "Received" : "Cancelled";
         if (PurchasesData.CompleteOrder(db, state, user, id, store.Now) != 1) throw new StoreError("This order is no longer pending.");
         var no = PurchasesData.OrderNumber(db, id);

@@ -15,6 +15,14 @@ internal sealed partial class Register : Window
     string storeName="";
     BusinessSettings business=new();
     bool signedIn;
+    AccessView rights = new("", [], new(), "", 0);
+    bool Can(string action) => rights.Can(action);
+    Button Allowed(string action,string label,Action click,bool primary=false)
+    {
+        var button = Btn(label,click,primary);
+        if (!Can(action)) button.Visibility = Visibility.Collapsed;
+        return button;
+    }
     TextBlock? expiryNotice;
     Staff User=>session.RequireUser();
     string Id=>User.Id;
@@ -158,26 +166,32 @@ internal sealed partial class Register : Window
     {
         if(commitQuantityEditor?.Invoke()==false)return;
         var user=User;
-        business=store.GetBusinessSettings();
+        rights=store.AccessFor(user.Id);
+        business=rights.Project(store.GetBusinessSettings());
         storeName=business.Name;
         FlowDirection=language==0?FlowDirection.LeftToRight:FlowDirection.RightToLeft;
-        var pages=new List<string>{"Checkout","Receipts","Shifts"};
-        if(business.Customers)pages.Add("Customers");
-        if(user.Manager)
+        var pages = new List<string>();
+        if(Can("checkout")) pages.Add("Checkout");
+        if(Can("dashboard")) pages.Add("Dashboard");
+        pages.AddRange(["Receipts","Shifts"]);
+        if(Can("customers") || Can("collect")) pages.Add("Customers");
+        if(Can("debtReminders")) pages.Add("Debt reminders");
+        if(Can("invoices")) pages.Add("Invoices");
+        if(Can("products")) pages.Add("Inventory");
+        if(Can("productVariants")) pages.Add("Product variants");
+        if(Can("warrantyTracking")) pages.Add("Warranty tracking");
+        if(Can("products") && business.ExpiryAlerts) pages.Add("Expiry alerts");
+        if(Can("inventory")) pages.Add("Movements");
+        if(Can("purchasing") || Can("settleOrders")) pages.AddRange(["Orders","Suppliers"]);
+        if(Can("promotions")) pages.Add("Promotions");
+        if(Can("reports")) pages.Add("Reports");
+        if(Can("customReports")) pages.Add("Custom reports");
+        if(user.Owner)
         {
-            pages.Insert(1,"Dashboard");
-            if(business.Customers&&business.DebtReminders)pages.Add("Debt reminders");
-            pages.AddRange(["Invoices","Inventory"]);
-            if(business.ProductVariants)pages.Add("Product variants");
-            if(business.WarrantyTracking)pages.Add("Warranty tracking");
-            if(business.ExpiryAlerts)pages.Add("Expiry alerts");
-            if(business.Purchasing)pages.AddRange(["Orders","Suppliers"]);
-            pages.Add("Movements");
-            if(business.Promotions)pages.Add("Promotions");
-            pages.AddRange(["Reports","Custom reports"]);
+            pages.AddRange(["Business settings","Configuration","Team","Audit","Backups","Receipt customization"]);
+            if(Can("cashDrawer")) pages.Add("Cash drawer");
         }
-        if(user.Owner)pages.AddRange(["Business settings","Team","Audit","Backups","Cash drawer","Receipt customization"]);
-        if(!pages.Contains(target))throw new UnauthorizedAccessException();
+        if(!pages.Contains(target)) target=pages[0];
         page=target;
         var navLogo=new Image{Source=DecodePhoto(business.Logo)??new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/narin.png")),
             Width=44,Height=44,HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(4)};
@@ -200,7 +214,7 @@ internal sealed partial class Register : Window
             link.HorizontalContentAlignment=HorizontalAlignment.Left;
             nav.Children.Add(link);
         }
-        var profile=Stack(Text(user.Name+"  ·  "+T(Role(user)),13,Muted,true),
+        var profile=Stack(Text(user.Name+"  ·  "+T(rights.Role),13,Muted,true),
             Btn("Change password",()=>ChangePassword(user)),Btn("Sign out",Logout));
         var sidebar=Box(Scroll(Stack(nav,profile)),null,10);sidebar.Width=196;
         expiryNotice=Text("",14,Brushes.DarkRed,true);
@@ -211,7 +225,7 @@ internal sealed partial class Register : Window
             "Dashboard"=>DashboardPage(),"Invoices"=>InvoicePage(),"Custom reports"=>CustomReports(),
             "Checkout"=>Checkout(),"Receipts"=>History(),"Shifts"=>Shifts(),"Inventory"=>Inventory(),"Expiry alerts"=>ExpiryAlerts(),
             "Orders"=>Orders(),"Movements"=>Movements(),"Suppliers"=>Suppliers(),"Reports"=>Reports(),
-            "Customers"=>CustomersPage(),"Promotions"=>PromotionsPage(),"Cash drawer"=>DrawerPage(),"Receipt customization"=>ReceiptCustomization(),"Business settings"=>BusinessSettingsPage(),
+            "Customers"=>CustomersPage(),"Promotions"=>PromotionsPage(),"Cash drawer"=>DrawerPage(),"Receipt customization"=>ReceiptCustomization(),"Business settings"=>BusinessSettingsPage(),"Configuration"=>ConfigurationPage(),
             "Team"=>Team(),"Audit"=>Audit(),"Backups"=>Backups(),_=>throw new InvalidOperationException()
         };
         Content=Area(Area(content,Box(heading,null,8)),side:sidebar);

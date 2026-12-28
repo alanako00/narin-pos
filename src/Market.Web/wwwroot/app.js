@@ -1,3 +1,5 @@
+import {configurationPage,configurationSubmit} from './configuration.js';
+import {can} from './ui.js';
 import {desktop,request,signOut,persist,setCart} from './platform.js';
 import {$,app,modal,state as s,t,lang,esc,btn,tool,icon,field,languageMenu,toolbar,api,notify,error} from './ui.js';
 import {checkout,grid,scan,history,registerAction,registerSubmit} from './register.js';
@@ -40,28 +42,30 @@ function auth(){
 }
 function navigation(){
   const u=s.user;
-  const pages=['Checkout','Receipts','Shifts'];
-  if(s.business?.customers!==false)pages.push('Customers');
-  if(u.manager){
-    pages.splice(1,0,'Dashboard');
-    if(s.business.customers&&s.business.debtReminders)pages.push('Debt reminders');
-    pages.push('Invoices','Inventory');
-    if(s.business.productVariants)pages.push('Product variants');
-    if(s.business.warrantyTracking)pages.push('Warranty tracking');
-    pages.push('Movements');
-    if(s.business?.purchasing!==false)pages.push('Orders','Suppliers');
-    if(s.business?.promotions!==false)pages.push('Promotions');
-    pages.push('Reports','Custom reports');
-  }
-  if(u.owner)pages.push('Business settings','Team','Audit','Backups','Receipt customization');
-  if(!pages.includes(s.page))s.page='Checkout';
+  const pages=[];
+  if(can('checkout'))pages.push('Checkout');
+  if(can('dashboard'))pages.push('Dashboard');
+  pages.push('Receipts','Shifts');
+  if(can('customers')||can('collect'))pages.push('Customers');
+  if(can('debtReminders'))pages.push('Debt reminders');
+  if(can('invoices'))pages.push('Invoices');
+  if(can('products'))pages.push('Inventory');
+  if(can('productVariants'))pages.push('Product variants');
+  if(can('warrantyTracking'))pages.push('Warranty tracking');
+  if(can('inventory'))pages.push('Movements');
+  if(can('purchasing')||can('settleOrders'))pages.push('Orders','Suppliers');
+  if(can('promotions'))pages.push('Promotions');
+  if(can('reports'))pages.push('Reports');
+  if(can('customReports'))pages.push('Custom reports');
+  if(u.owner)pages.push('Business settings','Configuration','Team','Audit','Backups','Receipt customization');
+  if(!pages.includes(s.page))s.page=pages[0];
   const count=warnings();
   const due=s.debts.filter(x=>x.status!=='Upcoming').length;
   const icons={'Debt reminders':'cash','Product variants':'Inventory','Warranty tracking':'shield',Dashboard:'Reports',Invoices:'Receipts','Custom reports':'Reports',Shifts:'cash',Movements:'arrow',Orders:'basket',Audit:'shield'};
   app.innerHTML=`<div class="layout">
   <aside>${brand()}<div class="store">${icon('store')}<strong>${esc(s.store)}</strong>${s.business?.type?`<small>${esc(s.business.type)}</small>`:''}</div>
   <nav>${pages.map(name=>btn('page:'+name,icon(icons[name]||name)+t(name)+(name==='Inventory'&&count?`<b>${count}</b>`:name==='Debt reminders'&&due?`<b>${due}</b>`:''),s.page===name?'active':'')).join('')}</nav>
-  <footer>${btn('password',esc(u.name[0].toUpperCase()),'avatar',`title="${t('Change password')}"`)}<div><strong>${esc(u.name)}</strong><small>${t(role(u))}</small></div>${tool('logout','logout','Sign out')}</footer>
+  <footer>${btn('password',esc(u.name[0].toUpperCase()),'avatar',`title="${t('Change password')}"`)}<div><strong>${esc(u.name)}</strong><small>${esc(t(s.access.role))}</small></div>${tool('logout','logout','Sign out')}</footer>
   </aside>
   <main class="workspace">
   <header><h1>${t(s.page)}</h1><div class="status"><i></i>${t('Local mode')}</div>
@@ -74,9 +78,9 @@ async function refresh(){
   const data=await api('state');
   Object.assign(s,data);
   if(!s.user){s.cart=[];return auth();}
-  const soon=new Date(s.today+'T12:00:00Z');soon.setUTCDate(soon.getUTCDate()+7);s.soon=soon.toISOString().slice(0,10);
+  const soon=new Date(s.today+'T12:00:00Z');soon.setUTCDate(soon.getUTCDate()+s.access.rules.expiryWarningDays);s.soon=soon.toISOString().slice(0,10);
   [s.products,s.shifts,s.receiptSettings]=await Promise.all([api('products'),api('shifts'),api('receipt-settings')]);
-  s.debts=s.user.manager&&s.business.customers&&s.business.debtReminders?await api('debt-reminders'):[];
+  s.debts=can('debtReminders')?await api('debt-reminders'):[];
   s.active=s.shifts.find(x=>!x.closed&&x.employee===s.user.id);
   navigation();
   switch(s.page){
@@ -90,7 +94,8 @@ async function refresh(){
     case 'Reports':await reports();break;
     case 'Inventory':case 'Orders':case 'Movements':case 'Suppliers':await inventoryPage();break;
     case 'Receipt customization':await receiptDesign();break;
-    case 'Business settings':businessPage();break;
+    case 'Configuration':await configurationPage();break;
+    case 'Business settings':await businessPage();break;
     case 'Customers':await customersPage();break;
     case 'Promotions':await promotionsPage();break;
     default:await adminPage();
@@ -128,6 +133,8 @@ async function submit(form){
   const d=Object.fromEntries(new FormData(form));
   let update;
   switch(form.getAttribute('id')){
+    case 'configurationImport':case 'roleSave':case 'roleAssign':
+      await configurationSubmit(form,d);await refresh();return;
     case 'auth':
       await api(s.store?'login':'setup',{...d,samples:!!d.samples});
       return refresh();

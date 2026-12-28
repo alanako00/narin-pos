@@ -7,12 +7,13 @@ internal sealed class CustomersModule(IStoreTransactions store, IShiftPosting fi
 
     public List<Customer> Customers(string user)
     {
-        using var db = store.Open(); Authorize(db, user);
-        return CustomersData.Customers(db);
+        using var db = store.Open(); Demand(db, user, "customers", settlement: true);
+        var customers = CustomersData.Customers(db);
+        return db.Enabled("customers") ? customers : customers.Where(c => c.Balance>0).ToList();
     }
     public string SaveCustomer(string user, Customer customer) => store.Write(db =>
     {
-        Authorize(db, user, true);
+        Demand(db, user, "customers.edit");
         var id = customer.Id ?? Key(); var name = Required(customer.Name);
         var phone = string.IsNullOrWhiteSpace(customer.Phone) ? "" : Required(customer.Phone, 40);
         if (customer.Id == null) CustomersData.InsertCustomer(db, id, name, phone);
@@ -23,7 +24,7 @@ internal sealed class CustomersModule(IStoreTransactions store, IShiftPosting fi
     });
     public List<CustomerEntry> CustomerLedger(string user, string customer)
     {
-        using var db = store.Open(); Authorize(db, user);
+        using var db = store.Open(); Demand(db, user, "customers", settlement: true);
         return CustomersData.Ledger(db, customer);
     }
     public void RequireCustomer(StoreSession db, string customer)
@@ -40,7 +41,7 @@ internal sealed class CustomersModule(IStoreTransactions store, IShiftPosting fi
     }
     public void RepayCustomer(string user, string customer, Guid reference, long cash, long card) => store.Write(db =>
     {
-        Authorize(db, user);
+        if (!Permitted(db, Authorize(db,user), "customers")) throw new UnauthorizedAccessException();
         RequireCustomer(db, customer);
         if (reference == Guid.Empty || cash < 0 || card < 0 || card > StoreLimits.Tender || cash > StoreLimits.Tender - card || cash + card <= 0)
             throw new StoreError("Check cash and card amounts.");
@@ -52,6 +53,7 @@ internal sealed class CustomersModule(IStoreTransactions store, IShiftPosting fi
                 throw new StoreError("This payment reference has already been used.");
             return true;
         }
+        RequireFeature(db,"customers",settlement:true,user);
         if (cash + card > CustomerBalance(db, customer)) throw new StoreError("Repayment exceeds customer balance.");
         var now = store.Now; var shift = finance.EnsureShift(db, user, now);
         CustomersData.AddRepayment(db, id, customer, user, now, cash, card, shift);

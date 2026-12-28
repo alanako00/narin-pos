@@ -27,7 +27,7 @@ internal sealed partial class Register
         if(string.CompareOrdinal(p.Expiry??"9999",Today)<0)return T("Expired");
         if(p.Stock==0)return T("Sold out");
         if(p.Stock<=p.Minimum)return T("Low stock");
-        return string.CompareOrdinal(p.Expiry??"9999",DateTime.Today.AddDays(7).ToString("yyyy-MM-dd",Inv))<=0?T("Expiring soon"):"";
+        return string.CompareOrdinal(p.Expiry??"9999",DateTime.Today.AddDays(rights.Rules.ExpiryWarningDays).ToString("yyyy-MM-dd",Inv))<=0?T("Expiring soon"):"";
     }
     UIElement Checkout()
     {
@@ -200,7 +200,7 @@ internal sealed partial class Register
         };
         OnOpen(shelf,AddSelected);
         Filter();RefreshCart();
-        var soon = DateTime.Today.AddDays(7).ToString("yyyy-MM-dd", Inv);
+        var soon = DateTime.Today.AddDays(rights.Rules.ExpiryWarningDays).ToString("yyyy-MM-dd", Inv);
         int warnings = catalog.Count(p => p.TrackStock && (p.Stock <= p.Minimum ||
             p.Expiry != null && string.CompareOrdinal(p.Expiry, soon) <= 0));
         var hint=Text(warnings==0?T("All products"):T("Low stock")+" / "+T("Sold out")+" / "+T("Expiry")+"   ·   "+warnings,13,Muted,true);
@@ -224,7 +224,7 @@ internal sealed partial class Register
             Stack(Row(Btn("+",()=>Adjust(Selected<BasketLine>(basket).Product,1)),
                 Btn("−",()=>Adjust(Selected<BasketLine>(basket).Product,-1)),
                 Btn("Clear sale",()=>{if(Confirm(T("Clear all items from this sale?"))){cart.Clear();pending=null;activeHeld=null;heldLabel="";RefreshCart();}})),
-                new Border{Visibility=business.HeldSales?Visibility.Visible:Visibility.Collapsed,Child=Row(Btn("Hold sale",HoldCurrentSale),Btn("Resume sale",ResumeSale))},
+                new Border{Visibility=Can("heldSales")||Can("resume")?Visibility.Visible:Visibility.Collapsed,Child=Row(Allowed("heldSales","Hold sale",HoldCurrentSale),Btn("Resume sale",ResumeSale))},
                 Box(total,Pale),Btn("F4    "+T("Take payment"),Charge,true)));
         Dispatcher.InvokeAsync(FocusSearch,DispatcherPriority.Input);
         return Split(Box(left),Box(right),1.42);
@@ -237,7 +237,7 @@ internal sealed partial class Register
         var sum=cart.Sum(x=>x.Value);
         var discount=Input("0");var card=Input("0");var cash=Input(sum.ToString(Inv));
         var percent=Input("0");var credit=Input("0");
-        var customers=store.Customers(Id);
+        var customers=Can("customers") ? store.Customers(Id) : [];
         var customer=Choice(customers.Select(x=>x.Name+" · "+x.Phone).Prepend(T("None")));
         var offer=Tick("Apply special offers",business.Promotions);
         if(!business.Promotions)offer.Visibility=Visibility.Collapsed;
@@ -248,7 +248,8 @@ internal sealed partial class Register
             string.IsNullOrWhiteSpace(percent.Text)?0:Quantity(percent,false),offer.IsChecked==true);
         var due=Text("",21,Green,true);var change=Text("",17,Ink,true);
         var mode=Choice([T("Print dialog"),T("Default printer"),"ESC/POS · 384 dots","ESC/POS · 576 dots"],printer);
-        var auto=Tick("Print after payment",automatic);
+        var auto=Tick("Print after payment",rights.Rules.PrintAfterPayment ?? automatic);
+        auto.IsEnabled=rights.Rules.PrintAfterPayment==null;
         void Update(bool exact)
         {
             try
@@ -335,14 +336,14 @@ internal sealed partial class Register
         var preview=new StackPanel{Width=300,Background=Brushes.White,HorizontalAlignment=HorizontalAlignment.Center};
         foreach(var section in ReceiptSections(receipt,300))preview.Children.Add(section);
         var panel=Stack(preview,Btn("Print receipt",Print,true));
-        if(receipt.Original==null&&User.Manager)
+        if(receipt.Original==null&&Can("invoices"))
             panel.Children.Add(Btn("Invoice",()=>OpenInvoice(receipt)));
-        if(business.WarrantyTracking&&receipt.Original==null&&User.Manager&&receipt.Items!.Any(i=>i.Quantity>i.Returned&&i.WarrantyUntil==null))
+        if(business.WarrantyTracking&&receipt.Original==null&&Can("warrantyTracking")&&receipt.Items!.Any(i=>i.Quantity>i.Returned&&i.WarrantyUntil==null))
             panel.Children.Add(Btn("Add warranty",()=>{
                 var previewWindow=Front;
                 if(AddWarranty(receipt)){previewWindow.Close();ShowReceipt(store.Details(Id,receipt.Id),false);}
             }));
-        if(receipt.Original==null&&User.Manager&&receipt.Items!.Any(i=>i.Quantity>i.Returned))
+        if(receipt.Original==null&&Can("returns")&&receipt.Items!.Any(i=>i.Quantity>i.Returned))
             panel.Children.Add(Btn("Return items",()=>{Front.Close();Refund(receipt);}));
         Form("Receipt",panel);
     }

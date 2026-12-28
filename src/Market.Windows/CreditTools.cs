@@ -6,7 +6,7 @@ internal sealed partial class Register
 {
     void OpenDrawerAfterPayment(long cash)
     {
-        if(cash>0&&drawerPrinter!=null)
+        if(cash>0&&drawerPrinter!=null&&Can("cashDrawer"))
             Guard(()=>Thermal.OpenDrawer(drawerPrinter));
     }
     UIElement DrawerPage()
@@ -59,14 +59,14 @@ internal sealed partial class Register
                 balance.Text=T("Outstanding")+"  "+Cash(store.Customers(Id).Single(x=>x.Id==customer.Id).Balance);
                 ledger.ItemsSource=store.CustomerLedger(Id,customer.Id!).Select(x=>Line(x,Stamp(x.Occurred),T(x.Reason),x.Employee,Cash(x.Amount),Cash(x.Cash),Cash(x.Card))).ToList();
             }
-            void Repay(){if(RecordRepayment(customer.Id!,customer.Name))Refresh();}
+            void Repay(){if(RecordRepayment(customer.Id!,customer.Name)){if(Can("collect"))Front.Close();else Refresh();}}
             Refresh();
             Form("Customer statement",Stack(Text(customer.Name,22,Ink,true),balance,ledger,Btn("Record repayment",Repay,true)),width:800);
             Load();
         }
         OnOpen(grid,Statement);
         var buttons=Row(Btn("Customer statement",Statement,true));
-        if(User.Manager)Add(buttons,Btn("New customer",()=>Edit(null)),Btn("Edit customer",()=>Edit(Selected<Customer>(grid))));
+        if(Can("customers.edit"))Add(buttons,Btn("New customer",()=>Edit(null)),Btn("Edit customer",()=>Edit(Selected<Customer>(grid))));
         return Box(Area(grid,Stack(Field("Search",query),buttons)));
     }
     UIElement PromotionsPage()

@@ -20,10 +20,17 @@ internal sealed partial class Register
         var warranty=Tick("Warranty tracking",current.WarrantyTracking);
         var variants=Tick("Product variants",current.ProductVariants);
         var reminders=Tick("Debt reminders",current.DebtReminders);
+        var authorized = store.Configuration(Id).Authorized;
         reminders.IsEnabled=current.Customers;
         customers.Checked+=(_,_)=>reminders.IsEnabled=true;
         customers.Unchecked+=(_,_)=>reminders.IsEnabled=false;
         var productImages=Tick("Product images",current.ProductImages);
+        foreach (var (key, control) in new (string,CheckBox)[] {
+            ("expiryAlerts",expiry),("purchasing",purchases),("customers",customers),("debtReminders",reminders),
+            ("promotions",promotions),("stocktaking",stocktake),("heldSales",heldSales),("barcodeLabels",barcodeLabels),
+            ("serialTracking",serialTracking),("warrantyTracking",warranty),("productVariants",variants),("productImages",productImages)
+        })
+            if(!authorized.Contains(key)) control.Visibility=Visibility.Collapsed;
         byte[]? logo=current.Logo;
         var image=new Image{Width=150,Height=150,Stretch=Stretch.Uniform};
         var preview=Text(current.Name,22,Green,true);

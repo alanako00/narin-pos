@@ -89,7 +89,7 @@ app.Use(async (ctx, next) =>
             }
             catch (UnauthorizedAccessException) { sessions.TryRemove(session, out _); }
         }
-        if(req.Method=="POST" && (req.Path.Value is "/api/serials" or "/api/products/import-preview" or "/api/products/batch" or "/api/products/stocktake" or "/api/products/prices" or "/api/receipt-settings" or "/api/business-settings") && ctx.Items["user"] is string manager && shop.Me(manager).Manager)
+        if(req.Method=="POST" && (req.Path.Value is "/api/serials" or "/api/products/import-preview" or "/api/products/batch" or "/api/products/stocktake" or "/api/products/prices" or "/api/receipt-settings" or "/api/business-settings") && ctx.Items["user"] is string manager && (shop.Me(manager).Owner || shop.AccessFor(manager).Can("products")))
         {
             var size=ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
             if(size!=null&&!size.IsReadOnly)size.MaxRequestBodySize=30_000_000;
@@ -164,7 +164,7 @@ app.MapGet("/api/state", (HttpContext ctx) =>
         try { current = shop.Me(id); }
         catch (UnauthorizedAccessException) { SignOut(ctx); }
     }
-    return new { store = shop.StoreName(),business=shop.GetBusinessSettings(), user = current, today = DateTime.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) };
+    return new { store = shop.StoreName(),business=shop.GetBusinessSettings(), access=current == null ? null : shop.AccessFor(current.Id), user = current, today = DateTime.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) };
 });
 app.MapPost("/api/setup", (HttpContext ctx, Setup input) => SignIn(ctx, shop.Initialize(input))).RequireRateLimiting("login");
 app.MapPost("/api/login", (HttpContext ctx, Login input) => SignIn(ctx, shop.SignIn(input))).RequireRateLimiting("login");
@@ -181,7 +181,7 @@ app.MapPost("/api/warranties",(HttpContext ctx,WarrantyInput input)=>{shop.SaveW
 app.MapGet("/api/debt-reminders",(HttpContext ctx)=>shop.DebtReminders(User(ctx)));
 app.MapPost("/api/debt-reminders",(HttpContext ctx,ReminderInput input)=>{shop.SetReminder(User(ctx),input);return Results.Ok(true);});
 app.MapGet("/api/dashboard",(HttpContext ctx)=>shop.Dashboard(User(ctx)));
-app.MapGet("/api/report-columns",(HttpContext ctx)=>shop.Me(User(ctx)).Manager?Shop.ReportColumns:throw new UnauthorizedAccessException());
+app.MapGet("/api/report-columns",(HttpContext ctx)=>shop.AccessFor(User(ctx)).Can("customReports")?Shop.ReportColumns:throw new UnauthorizedAccessException());
 app.MapPost("/api/custom-report",(HttpContext ctx,ReportRequest input)=>shop.CustomReport(User(ctx),input));
 app.MapPost("/api/custom-excel",(HttpContext ctx,ReportRequest input)=>Results.File(
     Workbook.Export(shop.CustomReport(User(ctx),input)),
@@ -200,11 +200,27 @@ app.MapGet("/api/stocktakes",(HttpContext ctx)=>shop.Stocktakes(User(ctx)));
 app.MapGet("/api/stocktakes/{id}",(HttpContext ctx,string id)=>shop.StocktakeDetails(User(ctx),id));
 app.MapPost("/api/products/import-preview",(HttpContext ctx,ImportRequest input)=>shop.PreviewImport(User(ctx),input));
 app.MapGet("/api/products/template",(HttpContext ctx)=>{
-    if(!shop.Me(User(ctx)).Manager)throw new UnauthorizedAccessException();
+    if(!shop.AccessFor(User(ctx)).Can("catalogImport"))throw new UnauthorizedAccessException();
     return Results.File(CatalogExcel.Template(),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","Narin-products.xlsx");
 });
 app.MapGet("/api/receipt-settings",(HttpContext ctx)=>shop.GetReceiptSettings(User(ctx)));
 app.MapPost("/api/receipt-settings",(HttpContext ctx,ReceiptSettings input)=>{shop.SetReceiptSettings(User(ctx),input);return Results.Ok(true);});
+app.MapGet("/api/configuration", (HttpContext ctx) => shop.Configuration(User(ctx)));
+app.MapPost("/api/configuration/import", (HttpContext ctx, ConfigurationImport request) =>
+{
+    shop.ImportConfiguration(User(ctx), request.Document);
+    return Results.Ok(true);
+});
+app.MapPost("/api/roles", (HttpContext ctx, EmployeeRole role) =>
+{
+    shop.SaveRole(User(ctx), role);
+    return Results.Ok(true);
+});
+app.MapPost("/api/roles/assign", (HttpContext ctx, RoleAssignment assignment) =>
+{
+    shop.AssignRole(User(ctx), assignment);
+    return Results.Ok(true);
+});
 app.MapPost("/api/business-settings",(HttpContext ctx,BusinessSettings input)=>{shop.SetBusinessSettings(User(ctx),input);return Results.Ok(true);});
 app.MapGet("/api/customers",(HttpContext ctx)=>shop.Customers(User(ctx)));
 app.MapPost("/api/customers",(HttpContext ctx,Customer input)=>new {id=shop.SaveCustomer(User(ctx),input)});

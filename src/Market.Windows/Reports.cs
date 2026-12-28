@@ -62,7 +62,7 @@ internal sealed partial class Register
         }
         void Export(string ext)
         {
-            if(!User.Manager)throw new UnauthorizedAccessException();
+            if(!Can("reports"))throw new UnauthorizedAccessException();
             var dialog=new SaveFileDialog{FileName="Narin-"+period+"."+ext,Filter=$"{ext.ToUpperInvariant()}|*.{ext}",
                 DefaultExt="."+ext,AddExtension=true,OverwritePrompt=true};
             if(dialog.ShowDialog(this)!=true)return;
@@ -78,7 +78,7 @@ internal sealed partial class Register
             finally{File.Delete(temp);}
         }
         return Box(Area(tabs,Stack(Row(range,value,Btn("Find",Load,true),Btn("Excel",()=>Export("xlsx")),
-            Btn("PDF",()=>Export("pdf")),Btn("Add expense",ExpenseForm)),
+            Btn("PDF",()=>Export("pdf")),Allowed("expenses","Add expense",ExpenseForm)),
             Text(period+"    ·    "+T("Net sales")+"   "+Cash(snapshot.Days.Sum(x=>x.Net))+"    ·    "+
                 T("Gross profit")+"   "+Cash(snapshot.Days.Sum(x=>x.Profit)),17,Green,true))));
     }

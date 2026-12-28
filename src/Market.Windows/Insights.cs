@@ -42,7 +42,7 @@ internal sealed partial class Register
             grid.ItemsSource=data.Rows.Select(x=>Record(x.Day,x.Values)).Prepend(Record(T("Total"),data.Totals)).ToList();
             void Save()
             {
-                if(!User.Manager)throw new UnauthorizedAccessException();
+                if(!Can("customReports"))throw new UnauthorizedAccessException();
                 var dialog=new SaveFileDialog{FileName=$"Narin-{from}-{to}.xlsx",Filter="Excel|*.xlsx",DefaultExt=".xlsx",OverwritePrompt=true};
                 if(dialog.ShowDialog(this)!=true)return;
                 if(!Path.GetExtension(dialog.FileName).Equals(".xlsx",StringComparison.OrdinalIgnoreCase))throw new StoreError("Invalid file extension.");

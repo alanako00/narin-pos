@@ -2,12 +2,12 @@ using System.Globalization;
 
 namespace Market.Core.Modules.Products;
 
-internal sealed class ProductsModule(IStoreTransactions store, IStockPosting stock, IEmployees employees, ISettings settings, ISuppliers supplierDirectory, IFeaturePolicy features) : IProducts, IProductSetup
+internal sealed class ProductsModule(IStoreTransactions store, IStockPosting stock, ISettings settings, ISuppliers supplierDirectory, IFeaturePolicy features) : IProducts, IProductSetup
 {
     public List<Product> Catalog(string user)
     {
         using var db = store.Open(snapshot: true);
-        var manager = Authorize(db, user).Manager;
+        var manager = Permitted(db, Authorize(db, user), "products");
         return ProductsData.Catalog(db, manager);
     }
 
@@ -15,22 +15,32 @@ internal sealed class ProductsModule(IStoreTransactions store, IStockPosting sto
     {
         using var db = store.Open();
         Authorize(db, user);
+        RequireFeature(db, "expiryAlerts");
         var today = store.Now;
-        return ProductsData.ExpiryCounts(db, Day(today), Day(today.AddDays(7)));
+        return ProductsData.ExpiryCounts(db, Day(today), Day(today.AddDays(db.Plan.Rules.ExpiryWarningDays)));
     }
 
     public string SaveProduct(string user, Product p) => store.Write(db =>
     {
-        Authorize(db, user, true);
+        Demand(db, user, "products");
         return SaveProduct(db, user, p);
     });
 
     public int SaveProducts(string user, IReadOnlyList<Product> products) => store.Write(db =>
     {
-        Authorize(db, user, true);
+        Demand(db, user, "products");
         if (products.Count == 0 || products.Count > 20000 || products.Any(p => p == null || string.IsNullOrWhiteSpace(p.Barcode)) || products.Select(p => p.Barcode.Trim()).Distinct(StringComparer.Ordinal).Count() != products.Count ||
             products.Where(p => p.Id != null).Select(p => p.Id).Distinct().Count() != products.Count(p => p.Id != null))
             throw new StoreError("Check product quantities and duplicates.");
+        var staff = Authorize(db,user);
+        if (!db.Enabled("catalogImport") || !Permitted(db,staff,"catalogImport"))
+        {
+            Demand(db,user,"bulkPrices");
+            var existing = ProductsData.Catalog(db,true).ToDictionary(p=>p.Id!);
+            foreach (var p in products)
+                if (p.Id == null || !existing.TryGetValue(p.Id,out var original) || p != original with { Price=p.Price })
+                    throw new UnauthorizedAccessException();
+        }
         foreach (var product in products) SaveProduct(db, user, product);
         return products.Count;
     });
@@ -73,7 +83,7 @@ internal sealed class ProductsModule(IStoreTransactions store, IStockPosting sto
 
     public int RenameGroup(string user, Rename input) => store.Write(db =>
     {
-        Authorize(db, user, true);
+        Demand(db, user, "products");
         var field = input.Field switch { "brand" => "brand", "category" => "category", _ => throw new StoreError("Unknown field.") };
         var size = field == "brand" ? 60 : 40;
         var count = ProductsData.RenameGroup(db, field, Required(input.After, size), Required(input.Before, size));
@@ -83,7 +93,8 @@ internal sealed class ProductsModule(IStoreTransactions store, IStockPosting sto
 
     public List<Product> PreviewPrices(string user, PriceBatch request)
     {
-        if (!employees.Me(user).Manager) throw new UnauthorizedAccessException();
+        using var db = store.Open();
+        Demand(db,user,"bulkPrices");
         if (request.Amount < 0 || request.Amount > StoreLimits.UnitPrice || request.Products.Length == 0 ||
             request.Products.Distinct().Count() != request.Products.Length) throw new StoreError("Enter a valid price adjustment.");
         if (request.Method is "decreasePercent" or "margin" && request.Amount >= 100) throw new StoreError("Percentage must be below 100.");
@@ -109,13 +120,14 @@ internal sealed class ProductsModule(IStoreTransactions store, IStockPosting sto
 
     public List<ImportRow> PreviewImport(string user, ImportRequest request)
     {
-        if (!employees.Me(user).Manager) throw new UnauthorizedAccessException();
+        using var db = store.Open();
+        Demand(db,user,"catalogImport");
         if (request.Workbook.Length > 20_000_000) throw new StoreError("Excel file is too large.");
         using var stream = new MemoryStream(request.Workbook);
         var rows = CatalogExcel.Read(stream);
         var catalog = Catalog(user).ToDictionary(p => p.Barcode, StringComparer.Ordinal);
         bool defaultTrackStock = settings.GetBusinessSettings().DefaultTrackStock;
-        var suppliers = supplierDirectory.Suppliers(user); var seen = new HashSet<string>(StringComparer.Ordinal);
+        var suppliers = db.Enabled("purchasing") && Permitted(db, Authorize(db,user), "purchasing") ? supplierDirectory.Suppliers(user) : []; var seen = new HashSet<string>(StringComparer.Ordinal);
         var results = new List<ImportRow>();
         static long Money(string value)
         {
@@ -174,11 +186,12 @@ internal sealed class ProductsModule(IStoreTransactions store, IStockPosting sto
     {
         using var db = store.Open();
         Authorize(db, user);
+        RequireFeature(db, "productImages");
         return ProductsData.Image(db, product);
     }
     public void SaveProductImage(string user, string product, byte[]? image) => store.Write(db =>
     {
-        Authorize(db, user, true);
+        Demand(db, user, "productImages");
         if (ProductsData.ProductCount(db, product) != 1)
             throw new StoreError("Product not found.");
         if (image == null) ProductsData.RemoveImage(db, product);

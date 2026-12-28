@@ -20,7 +20,7 @@ internal sealed partial class Register
         }
         Load();
         Form("Supplier payments",Stack(Text(supplier.Name,22,Ink,true),balance,grid,
-            Row(Btn("Record supplier payment",()=>Record(true),true),Btn("Add supplier balance",()=>Record(false)))),width:740);
+            Row(Btn("Record supplier payment",()=>Record(true),true),Allowed("purchasing","Add supplier balance",()=>Record(false)))),width:740);
         Navigate("Suppliers");
     }
 }

@@ -1,3 +1,4 @@
+import {can} from './ui.js';
 import {$,state as s,t,esc,btn,tool,fmt,money,stamp,serial,units,qty,rawQty,lineValue,id,num,field,hidden,select,dialog,notify,api,search,matches,expired,find,table,toolbar,limits,serialField,serialCodes} from './ui.js';
 
 const byGroup=field=>[...new Set(s.products.map(p=>p[field]).filter(Boolean))].sort();
@@ -8,7 +9,7 @@ export const warnings=()=>s.products.filter(p=>p.trackStock!==false&&(p.stock<=p
 export function inventory(){
   const filters=[['','All products',()=>true],['low','Low stock',p=>p.trackStock!==false&&p.stock<=p.minimum],['out','Sold out',p=>p.trackStock!==false&&!p.stock]];
   if(s.business?.expiryAlerts!==false)filters.push(['soon','Expiring soon',p=>tag(p)==='Expiring soon'],['expired','Expired',expired]);
-  if(s.business?.serialTracking)filters.push(['serial','Serial numbers',p=>p.serialized]);
+  if(can('serialTracking'))filters.push(['serial','Serial numbers',p=>p.serialized]);
   if(!filters.some(x=>x[0]===s.filter))s.filter='';
   $('#filters').innerHTML=filters.map(([key,label,test])=>btn('filter:'+key,t(label)+' · '+s.products.filter(test).length,s.filter===key?'selected':'')).join('');
   const filtered=s.products.filter(p=>matches(p)&&filters.find(x=>x[0]===s.filter)[2](p));
@@ -18,7 +19,7 @@ export function inventory(){
       `<b class="${p.trackStock!==false&&p.stock<=p.minimum?'warn':''}">${p.trackStock===false?t('Service'):esc(units(p.stock,p))}</b>`,esc(p.expiry||'—')+`<small class="warn">${s.business?.expiryAlerts!==false?t(tag(p)):''}</small>`,
       esc(s.suppliers.find(x=>x.id===p.supplier)?.name||'—'),
       tool('movements:'+p.id,'Receipts','Movements')+tool('product:'+p.id,'edit','Edit product')+
-      (s.business?.serialTracking&&p.trackStock&&!p.weighted?btn('serials:'+p.id,'Serial numbers',p.serialized?'primary':'secondary'):'')]));
+      (can('serialTracking')&&p.trackStock&&!p.weighted?btn('serials:'+p.id,'Serial numbers',p.serialized?'primary':'secondary'):'')]));
   if(filtered.length>s.limit)$('#stock').insertAdjacentHTML('beforeend',btn('more','Show more products','secondary'));
 }
 function productForm(key){
@@ -88,18 +89,18 @@ function showOrder(order){
 export async function inventoryPage(){
   const view=$('#view');
   if(s.page==='Movements')return movements();
-  s.suppliers=await api('suppliers');
+  s.suppliers=can('purchasing')||can('settleOrders')?await api('suppliers'):[];
   if(s.page==='Inventory'){
-    view.innerHTML=toolbar('Products',btn('rename','Categories & brands','secondary')+btn('batchPrices','Bulk price updates','secondary')+
-      (s.business?.stocktaking!==false?btn('batchStocktake','Stocktaking','secondary')+btn('batchStockHistory','Stocktake history','secondary'):'')+btn('batchImport','Import Excel','secondary')+btn('product','Add product','primary'))+
+    view.innerHTML=toolbar('Products',btn('rename','Categories & brands','secondary')+(can('bulkPrices')?btn('batchPrices','Bulk price updates','secondary'):'')+
+      (can('stocktaking')?btn('batchStocktake','Stocktaking','secondary')+btn('batchStockHistory','Stocktake history','secondary'):'')+(can('catalogImport')?btn('batchImport','Import Excel','secondary'):'')+btn('product','Add product','primary'))+
       search('Search inventory')+'<div class="chips" id="filters"></div><div id="stock"></div>';
     inventory();
   }else if(s.page==='Suppliers'){
-    view.innerHTML=toolbar('Supplier directory',btn('supplier','Add supplier','primary'))+table(['Name','Phone','Products',''],s.suppliers.map(x=>[
-      esc(x.name),esc(x.phone),s.products.filter(p=>p.supplier===x.id).length,tool('supplier:'+x.id,'edit','Edit supplier')]));
+    view.innerHTML=toolbar('Supplier directory',can('purchasing')?btn('supplier','Add supplier','primary'):'')+table(['Name','Phone','Products',''],s.suppliers.map(x=>[
+      esc(x.name),esc(x.phone),s.products.filter(p=>p.supplier===x.id).length,can('purchasing')?tool('supplier:'+x.id,'edit','Edit supplier'):'']));
   }else{
     orders=await api('orders?offset='+s.offset);
-    view.innerHTML=toolbar('Purchase orders',btn('newOrder','New order','primary'))+table(['Order','Created','Supplier','Status','Total',''],orders.map(x=>[
+    view.innerHTML=toolbar('Purchase orders',can('purchasing')?btn('newOrder','New order','primary'):'')+table(['Order','Created','Supplier','Status','Total',''],orders.map(x=>[
       serial(x.number),stamp(x.created),esc(x.supplier),t(x.state),
       money(x.items.reduce((n,l)=>n+lineValue(l.quantity,l.cost,find(l.product)),0)),btn('order:'+x.id,'View','secondary')]))+pagination(orders);
   }
@@ -163,7 +164,7 @@ export async function inventorySubmit(form,d){
       for(const k of ['price','cost','revision'])d[k]=+d[k];
       for(const k of ['stock','minimum'])d[k]=d.trackStock?rawQty(d[k],d):0;
       if(old&&old.stock!==d.stock&&!d.reason.trim())throw Error('Enter a reason for changing stock.');
-      await api('products',{...d,id:d.id||null,supplier:d.supplier||null,expiry:d.expiry||null});
+      await api('products',{...d,id:d.id||null,supplier:can('purchasing')?(d.supplier||null):(find(d.id)?.supplier||null),expiry:d.expiry||null});
       if(s.cart.some(x=>x.id===d.id)){s.cart=s.cart.filter(x=>x.id!==d.id);notify('Edited item removed from current sale. Scan it again.');}
       s.category=s.query=s.filter='';break;
     }

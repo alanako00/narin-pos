@@ -5,13 +5,13 @@ internal sealed class SuppliersModule(IStoreTransactions store) : ISuppliers, IS
     public List<Supplier> Suppliers(string user)
     {
         using var db = store.Open();
-        Authorize(db, user, true);
+        Demand(db, user, "purchasing", settlement: true);
         return SuppliersData.Suppliers(db);
     }
 
     public string SaveSupplier(string user, Supplier s) => store.Write(db =>
     {
-        Authorize(db, user, true);
+        Demand(db, user, "purchasing");
         var name = Required(s.Name);
         store.Audit(db, user, "Supplier", name);
         var phone = string.IsNullOrWhiteSpace(s.Phone) ? "" : Required(s.Phone, 40);
@@ -32,18 +32,19 @@ internal sealed class SuppliersModule(IStoreTransactions store) : ISuppliers, IS
     public List<SupplierBalance> SupplierBalances(string user)
     {
         using var db = store.Open();
-        Authorize(db, user, true);
+        Demand(db, user, "purchasing", settlement: true);
         return SuppliersData.Balances(db);
     }
     public List<SupplierEntry> SupplierLedger(string user, string supplier)
     {
         using var db = store.Open();
-        Authorize(db, user, true);
+        Demand(db, user, "purchasing", settlement: true);
         return SuppliersData.Ledger(db, supplier);
     }
     public void SupplierAdjustment(string user, string supplier, long amount, string reason) => store.Write(db =>
     {
-        Authorize(db, user, true);
+        Demand(db, user, "purchasing", settlement: true);
+        if (amount > 0) RequireFeature(db, "purchasing");
         if (amount == 0 || amount > StoreLimits.Tender || amount < -StoreLimits.Tender)
             throw new StoreError("Invalid supplier amount.");
         if (SuppliersData.SupplierCount(db, supplier) != 1)

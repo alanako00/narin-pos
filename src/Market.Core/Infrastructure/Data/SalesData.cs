@@ -118,11 +118,11 @@ internal static class SalesData
             FROM store s LEFT JOIN receipt_settings t ON t.singleton=s.singleton
             """, sale.Id, user, now.ToString("O"), buyer, due, note);
 
-    internal static List<(string Product, int Months)> WarrantyRules(StoreSession db, string receipt) =>
+    internal static List<(string Product, int Months)> WarrantyRules(StoreSession db, string receipt, int months) =>
         db.Connection.Query("""
-            SELECT l.product,w.months FROM line l JOIN warranty_rule w ON w.product=l.product
-            WHERE l.receipt=@p0 AND EXISTS(SELECT 1 FROM business_settings WHERE warranty_tracking=1)
-            """, r => (Product: r.GetString(0), Months: r.GetInt32(1)), receipt);
+            SELECT l.product,COALESCE(w.months,@p1) FROM line l LEFT JOIN warranty_rule w ON w.product=l.product
+            WHERE l.receipt=@p0 AND COALESCE(w.months,@p1)>0
+            """, r => (Product: r.GetString(0), Months: r.GetInt32(1)), receipt, months);
 
     internal static int AddWarranty(StoreSession db, string receipt, string product, string expiry) =>
         db.Connection.Run("INSERT INTO warranty VALUES(@p0,@p1,@p2)", receipt, product, expiry);

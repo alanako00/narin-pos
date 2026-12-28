@@ -92,7 +92,7 @@ internal sealed partial class Register
         }
         void Print()
         {
-            if(!User.Manager)throw new UnauthorizedAccessException();
+            if(!Can("invoices"))throw new UnauthorizedAccessException();
             var print=new PrintDialog();
             if(print.ShowDialog()!=true)return;
             var doc=Document();

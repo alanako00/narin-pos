@@ -7,7 +7,7 @@ internal sealed class PaymentsModule(IStoreTransactions store, ISalePosting sale
     public Receipt Pay(string user, Payment payment) => store.Write(db =>
     {
         var refund = payment.Original != null;
-        Authorize(db, user, refund);
+        var staff = Demand(db, user, refund ? "returns" : "checkout");
         if (payment.Id == Guid.Empty) throw new StoreError("Check product quantities and duplicates.");
         RequireItems(payment.Items);
         var id = payment.Id.ToString("N");
@@ -18,6 +18,8 @@ internal sealed class PaymentsModule(IStoreTransactions store, ISalePosting sale
             if (previous != request) throw new StoreError("This payment reference has already been used.");
             return sales.Details(db, id);
         }
+        if (payment.Held != null) Demand(db,user,"heldSales",settlement:true);
+        if (payment.Customer != null) Demand(db,user,"customers");
         if (payment.Held != null && (refund || PaymentsData.HeldCount(db, payment, user) != 1))
             throw new StoreError("Held sale not found.");
         var now = store.Now;
@@ -25,6 +27,8 @@ internal sealed class PaymentsModule(IStoreTransactions store, ISalePosting sale
         if (original?.Original != null || (refund && (payment.Discount != 0 || payment.Card != 0 || payment.Credit != 0 || payment.Percent != 0 || payment.Customer != null)))
             throw new StoreError("Refunds must use the original sale.");
         var (lines, quote) = sales.Price(db, payment.Items, original, payment.Discount, payment.Percent, payment.ApplyOffers, Day(now));
+        if (original != null) TradeRules.CheckReturn(db, original, now);
+        else TradeRules.CheckDiscount(db,staff,quote);
         var total = quote.Total;
         if (payment.ExpectedTotal != null && payment.ExpectedTotal != total) throw new StoreError("Prices or offers changed. Review the payment again.");
         if (total <= 0) throw new StoreError("Combine small returns into one refund worth at least 1 IQD.");
@@ -35,6 +39,9 @@ internal sealed class PaymentsModule(IStoreTransactions store, ISalePosting sale
         if (card < 0 || card > total || credit < 0 || credit > total - card || (credit > 0 && customer == null) ||
             cash < total - card - credit || cash > StoreLimits.Tender - card - credit || (credit > 0 && cash != total - card - credit))
             throw new StoreError("Check cash and card amounts.");
+        if (!refund && credit > 0 && db.Plan.Rules.CreditLimit is long limit &&
+            customers.CustomerBalance(db,customer!) > limit - credit)
+            throw new StoreError("Customer credit limit exceeded.");
         var shift = finance.EnsureShift(db, user, now);
         PaymentsData.AddReceipt(db, id, user, payment, now, total, cash, card, credit, request, shift, quote, customer);
         for (int i = 0; i < lines.Count; i++)
@@ -55,10 +62,11 @@ internal sealed class PaymentsModule(IStoreTransactions store, ISalePosting sale
     public RefundQuote PreviewRefund(string user, RefundRequest request)
     {
         using var db = store.Open(snapshot: true);
-        Authorize(db, user, true);
+        Demand(db, user, "returns");
         RequireItems(request.Items);
         var original = sales.Details(db, request.Receipt);
         if (original.Original != null) throw new StoreError("Refunds must use the original sale.");
+        TradeRules.CheckReturn(db, original, store.Now);
         var (_, quote) = sales.Price(db, request.Items, original, 0, 0, false, Day(store.Now));
         return RefundAmounts(db, original, quote.Total);
     }

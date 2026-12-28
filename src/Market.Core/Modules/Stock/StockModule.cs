@@ -11,13 +11,13 @@ internal sealed class StockModule(IStoreTransactions store) : IStock, IStockPost
     public List<Movement> Movements(string user, string? product = null, int offset = 0)
     {
         using var db = store.Open();
-        Authorize(db, user, true);
+        Demand(db, user, "inventory");
         return StockData.Movements(db, product, offset);
     }
 
     public int CompleteStocktake(string user, IReadOnlyList<StockCount> counts) => store.Write(db =>
     {
-        Authorize(db, user, true);
+        Demand(db, user, "stocktaking");
         if (counts.Count == 0 || counts.Count > 20000 || counts.Select(x => x.Product).Distinct().Count() != counts.Count ||
             counts.Any(x => x.Quantity < 0 || x.Quantity > StoreLimits.Stock)) throw new StoreError("Check product quantities and duplicates.");
         var id = Key();
@@ -40,12 +40,12 @@ internal sealed class StockModule(IStoreTransactions store) : IStock, IStockPost
     });
     public List<StocktakeSummary> Stocktakes(string user)
     {
-        using var db = store.Open(); Authorize(db, user, true);
+        using var db = store.Open(); Demand(db, user, "stocktaking");
         return StockData.Stocktakes(db);
     }
     public List<StocktakeLine> StocktakeDetails(string user, string id)
     {
-        using var db = store.Open(); Authorize(db, user, true);
+        using var db = store.Open(); Demand(db, user, "stocktaking");
         return StockData.Counts(db, id);
     }
 
@@ -70,8 +70,10 @@ internal sealed class StockModule(IStoreTransactions store) : IStock, IStockPost
     public List<SerialUnit> Serials(string user, string product)
     {
         using var db = store.Open();
-        Authorize(db, user, true);
-        return StockData.SerialUnits(db, product);
+        if (!Permitted(db, Authorize(db,user), "serialTracking") || !db.Plan.Features.Contains("serialTracking"))
+            throw new UnauthorizedAccessException();
+        // A local switch-off leaves receipt history intact and hides the live register.
+        return db.Enabled("serialTracking") ? StockData.SerialUnits(db, product) : [];
     }
 
     static void AddUnits(StoreSession db, string product, string[] codes)
@@ -83,7 +85,7 @@ internal sealed class StockModule(IStoreTransactions store) : IStock, IStockPost
 
     public void ChangeSerials(string user, SerialChange change) => store.Write(db =>
     {
-        Authorize(db, user, true);
+        Demand(db, user, "serialTracking");
         if (StockData.TrackingEnabled(db) != 1)
             throw new StoreError("Enable serial number tracking in Business settings.");
         var id = change.Product;

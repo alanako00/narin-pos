@@ -1,9 +1,11 @@
+import {can} from './ui.js';
 import {$,state as s,t,esc,btn,field,num,select,tick,dialog,table,toolbar,api,money,stamp,id,notify} from './ui.js';
 import {receiptLogo} from './batch.js';
 
 let logo=null;
 const flags=[['expiryAlerts','Expiry alerts'],['purchasing','Purchasing'],['customers','Customer accounts and credit'],['promotions','Promotions'],['stocktaking','Stocktaking'],['heldSales','Hold and resume sales'],['barcodeLabels','Barcode label printing'],['productImages','Product images'],['serialTracking','Serial number tracking'],['warrantyTracking','Warranty tracking'],['productVariants','Product variants'],['debtReminders','Debt reminders']];
-export function businessPage(){
+export async function businessPage(){
+  const config=await api("configuration");
   const b=s.business;logo=b.logo;
   $('#view').innerHTML=`<div class="panel"><form id="businessSettings">
     ${field('Business name','name',b.name,'required maxlength="80"')}
@@ -14,6 +16,9 @@ export function businessPage(){
     <h3>${t('Product defaults')}</h3>${tick('defaultTrackStock','Track inventory by default for new products',b.defaultTrackStock)}
     <div class="error"></div><button class="primary">${t('Save')}</button></form></div>`;
   const form=$('#businessSettings');
+  for(const [key] of flags){
+    if(!config.authorized.includes(key))form.elements[key].closest('label').hidden=true;
+  }
   function linkReminders(){form.elements.debtReminders.disabled=!form.elements.customers.checked;}
   linkReminders();form.elements.customers.onchange=linkReminders;
   function preview(){$('#businessPreview').innerHTML=`<img width="100" alt="" src="${receiptLogo(logo)}"><h2>${esc(form.elements.name.value)}</h2>`;}
@@ -26,9 +31,9 @@ export function businessPage(){
 let customerList=[], offers=[];
 export async function customersPage(){
   customerList=await api('customers');
-  $('#view').innerHTML=toolbar('Customers',s.user.manager?btn('businessCustomer','New customer','primary'):'')+
+  $('#view').innerHTML=toolbar('Customers',can('customers.edit')?btn('businessCustomer','New customer','primary'):'')+
     table(['Customer','Phone','Outstanding',''],customerList.map(c=>[esc(c.name),esc(c.phone),money(c.balance),
-      btn('businessStatement:'+c.id,'Customer statement','secondary')+(s.user.manager?btn('businessCustomer:'+c.id,'Edit customer','secondary'):'')]));
+      btn('businessStatement:'+c.id,'Customer statement','secondary')+(can('customers.edit')?btn('businessCustomer:'+c.id,'Edit customer','secondary'):'')]));
 }
 export async function promotionsPage(){
   offers=await api('promotions');

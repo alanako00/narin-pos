@@ -105,7 +105,7 @@ internal sealed partial class Register
     UIElement ExpiryAlerts()
     {
         var grid=Table("Product","Barcode","In stock","Expiry","Status");
-        var soon=DateTime.Today.AddDays(7).ToString("yyyy-MM-dd",Inv);
+        var soon=DateTime.Today.AddDays(rights.Rules.ExpiryWarningDays).ToString("yyyy-MM-dd",Inv);
         var items=store.Catalog(Id).Where(p=>p.Stock>0&&p.Expiry!=null&&string.CompareOrdinal(p.Expiry,soon)<=0).OrderBy(p=>p.Expiry).ToList();
         grid.ItemsSource=items.Select(p=>Line(p,p.Name,p.Barcode,Qty(p.Stock,p.Weighted),p.Expiry,StockTag(p))).ToList();
         return Box(Area(grid,Text(T("Expiry alerts")+" · "+items.Count,20,Green,true),

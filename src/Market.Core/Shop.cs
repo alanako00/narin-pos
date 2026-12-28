@@ -51,7 +51,7 @@ public sealed class Shop : IStore
         employees = new(store);
         customers = new(store, finance, features);
         purchases = new(store, stock, suppliers);
-        products = new(store, stock, employees, settings, suppliers, features);
+        products = new(store, stock, settings, suppliers, features);
         setup = new(store, products, employees, settings);
         reporting = new(store, finance);
         sales = new(store, features);

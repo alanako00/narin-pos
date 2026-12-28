@@ -65,7 +65,12 @@ public sealed class DesktopSession(IStore store, TimeProvider? time = null)
         T Input<T>() => data.Deserialize<T>(Json) ?? throw new StoreError("Invalid input.");
 
         if (path == "state" && read)
-            return new { store = store.StoreName(), business=store.GetBusinessSettings(),user = Current(), today = clock.GetLocalNow().ToString("yyyy-MM-dd",CultureInfo.InvariantCulture) };
+        {
+            var actor = Current();
+            return new { store = store.StoreName(), business = store.GetBusinessSettings(), user = actor,
+                access = actor == null ? null : store.AccessFor(actor.Id),
+                today = clock.GetLocalNow().ToString("yyyy-MM-dd",CultureInfo.InvariantCulture) };
+        }
         if (path is "login" or "setup" or "recover" or "recovery-code" || route[0]=="password") LimitLogins();
         if (path == "recover") return store.Recover(Input<Reset>());
         if (path is "login" or "setup")
@@ -87,6 +92,10 @@ public sealed class DesktopSession(IStore store, TimeProvider? time = null)
         if(route is ["variants",var variantId,"unlink"]&&!read){store.UnlinkVariant(user,variantId);return true;}
         if(path=="serials"&&!read){store.ChangeSerials(user,Input<SerialChange>());return true;}
         if(path=="receipt-settings"&&!read){store.SetReceiptSettings(user,Input<ReceiptSettings>());return true;}
+        if (path == "configuration" && read) return store.Configuration(user);
+        if (path == "configuration/import" && !read) { store.ImportConfiguration(user,Input<ConfigurationImport>().Document); return true; }
+        if (path == "roles" && !read) { store.SaveRole(user,Input<EmployeeRole>()); return true; }
+        if (path == "roles/assign" && !read) { store.AssignRole(user,Input<RoleAssignment>()); return true; }
         if(path=="business-settings"&&!read){store.SetBusinessSettings(user,Input<BusinessSettings>());return true;}
         if(path=="customer-repayment"&&!read){var p=Input<RepaymentRequest>();store.RepayCustomer(user,p.Customer,p.Reference,p.Cash,p.Card);return true;}
         if(path=="promotions"&&!read){store.SavePromotion(user,Input<Promotion>());return true;}
@@ -97,7 +106,7 @@ public sealed class DesktopSession(IStore store, TimeProvider? time = null)
             ["warranties"] when read => store.Warranties(user),
             ["debt-reminders"] when read => store.DebtReminders(user),
             ["dashboard"] when read => store.Dashboard(user),
-            ["report-columns"] when read && RequireUser().Manager => Shop.ReportColumns,
+            ["report-columns"] when read && store.AccessFor(user).Can("customReports") => Shop.ReportColumns,
             ["custom-report"] => store.CustomReport(user,Input<ReportRequest>()),
             ["invoices"] when read => store.Invoices(user,Number("number")),
             ["invoices",var receipt] when read => new {invoice=store.GetInvoice(user,receipt)},
@@ -111,7 +120,7 @@ public sealed class DesktopSession(IStore store, TimeProvider? time = null)
             ["stocktakes"] when read=>store.Stocktakes(user),
             ["stocktakes",var id] when read=>store.StocktakeDetails(user,id),
             ["products","import-preview"] =>store.PreviewImport(user,Input<ImportRequest>()),
-            ["products","template"] when read && RequireUser().Manager =>CatalogExcel.Template(),
+            ["products","template"] when read && store.AccessFor(user).Can("catalogImport") =>CatalogExcel.Template(),
             ["receipt-settings"] when read =>store.GetReceiptSettings(user),
             ["customers"] when read=>store.Customers(user),
             ["customers"]=>new {id=store.SaveCustomer(user,Input<Customer>())},

@@ -86,11 +86,12 @@ internal sealed class SalesModule(IStoreTransactions store, IFeaturePolicy featu
     public List<Promotion> Promotions(string user)
     {
         using var db = store.Open(); Authorize(db, user);
+        RequireFeature(db, "promotions");
         return SalesData.Promotions(db);
     }
     public void SavePromotion(string user, Promotion promotion) => store.Write(db =>
     {
-        Authorize(db, user, true);
+        Demand(db, user, "promotions");
         if (promotion.Percent is < 1 or > 99 ||
             !DateOnly.TryParseExact(promotion.Starts, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var start) ||
             !DateOnly.TryParseExact(promotion.Ends, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var end) || end < start)
@@ -100,7 +101,7 @@ internal sealed class SalesModule(IStoreTransactions store, IFeaturePolicy featu
     });
     public void RemovePromotion(string user, string product) => store.Write(db =>
     {
-        Authorize(db, user, true); SalesData.RemovePromotion(db, product); return true;
+        Demand(db, user, "promotions"); SalesData.RemovePromotion(db, product); return true;
     });
     static SaleQuote ApplyDiscounts(StoreSession db, List<SaleLine> lines, long discount, int percent, bool offers, string day)
     {
@@ -120,22 +121,25 @@ internal sealed class SalesModule(IStoreTransactions store, IFeaturePolicy featu
     }
     public SaleQuote Quote(string user, Item[] items, long discount, int percent, bool offers)
     {
-        using var db = store.Open(snapshot: true); Authorize(db, user);
+        using var db = store.Open(snapshot: true);
+        var staff = Demand(db, user, "checkout");
         RequireItems(items);
         var day = Day(store.Now);
-        return Price(db, items, null, discount, percent, offers, day).Quote;
+        var quote = Price(db, items, null, discount, percent, offers, day).Quote;
+        TradeRules.CheckDiscount(db,staff,quote);
+        return quote;
     }
 
     public List<HeldSale> HeldSales(string user)
     {
         using var db = store.Open();
-        Authorize(db, user);
+        Demand(db, user, "heldSales", settlement: true);
         return SalesData.HeldSales(db, user);
     }
 
     public string HoldSale(string user, string? id, string label, Item[] items) => store.Write(db =>
     {
-        Authorize(db, user);
+        Demand(db, user, "heldSales");
         if (items.Length == 0 || items.Length > StoreLimits.TransactionLines || items.DistinctBy(x => x.Id).Count() != items.Length ||
             items.Any(x => x.Quantity < 1 || x.Quantity > StoreLimits.Stock))
             throw new StoreError("Check product quantities and duplicates.");
@@ -151,7 +155,7 @@ internal sealed class SalesModule(IStoreTransactions store, IFeaturePolicy featu
 
     public void DiscardHeldSale(string user, string id) => store.Write(db =>
     {
-        Authorize(db, user);
+        Demand(db, user, "heldSales", settlement: true);
         if (SalesData.DiscardHeld(db, id, user) != 1)
             throw new StoreError("Held sale not found.");
         store.Audit(db, user, "Discard held sale", id);
@@ -161,7 +165,7 @@ internal sealed class SalesModule(IStoreTransactions store, IFeaturePolicy featu
     public List<InvoiceHeader> Invoices(string user, long? number = null)
     {
         using var db = store.Open();
-        Authorize(db, user, true);
+        Demand(db, user, "invoices");
         return number == null ? SalesData.RecentInvoices(db)
             : SalesData.InvoiceByNumber(db, number);
     }
@@ -175,13 +179,13 @@ internal sealed class SalesModule(IStoreTransactions store, IFeaturePolicy featu
     public Invoice? GetInvoice(string user, string receipt)
     {
         using var db = store.Open(snapshot: true);
-        Authorize(db, user, true);
+        Demand(db, user, "invoices");
         return FindInvoice(db, receipt);
     }
 
     public Invoice IssueInvoice(string user, InvoiceRequest input) => store.Write(db =>
     {
-        Authorize(db, user, true);
+        Demand(db, user, "invoices");
         var sale = Details(db, input.Receipt);
         var buyer = sale.CustomerName ?? Required(input.Buyer);
         var note = string.IsNullOrWhiteSpace(input.Note) ? "" : Required(input.Note, 240);
@@ -206,7 +210,8 @@ internal sealed class SalesModule(IStoreTransactions store, IFeaturePolicy featu
 
     public void IssueWarranties(StoreSession db, string receipt, string day)
     {
-        var rules = SalesData.WarrantyRules(db, receipt);
+        if (!db.Enabled("warrantyTracking")) return;
+        var rules = SalesData.WarrantyRules(db, receipt, db.Plan.Rules.DefaultWarrantyMonths);
         foreach (var rule in rules)
             SalesData.AddWarranty(db, receipt, rule.Product, WarrantyEnd(day, rule.Months));
     }
@@ -243,6 +248,7 @@ internal sealed class SalesModule(IStoreTransactions store, IFeaturePolicy featu
     public (List<SaleLine> Lines, SaleQuote Quote) Price(StoreSession db, Item[] items, Receipt? original,
         long discount, int percent, bool offers, string day)
     {
+        if (offers && original == null) RequireFeature(db,"promotions");
         var lines = items.Select(item => original == null
             ? PriceLine(db, item, day) : ReturnLine(db, item, original)).ToList();
         if (original == null) return (lines, ApplyDiscounts(db, lines, discount, percent, offers, day));

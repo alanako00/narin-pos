@@ -1,3 +1,4 @@
+import {can} from './ui.js';
 import {desktop,request} from './platform.js';
 import {$,state as s,t,esc,btn,fmt,money,units,id,num,field,tick,hidden,select,dialog,api,table,toolbar,limits} from './ui.js';
 import {savePDF} from './pdf.js';
@@ -35,7 +36,7 @@ export async function reports(){
   report=data;s.period=period;
   const kind=period.length===4?'Yearly':period.length===7?'Monthly':'Daily';
   const type=kind==='Yearly'?'number':kind==='Monthly'?'month':'date';
-  $('#view').innerHTML=toolbar('Store performance',btn('expense','Add expense','primary'))+
+  $('#view').innerHTML=toolbar('Store performance',can('expenses')?btn('expense','Add expense','primary'):'')+
     `<div class="buttons bar">${select('range',['Daily','Monthly','Yearly'].map(x=>[x,t(x)]),kind)}
     <input type="${type}" value="${period}" id="period" aria-label="${t('Period')}" ${type==='number'?'min="1000" max="9999"':''}>
     ${desktop?btn('excel','Excel ↓','secondary'):`<a href="/api/excel/${period}" download class="secondary">Excel ↓</a>`}${btn('pdf','PDF ↓','secondary')}</div><div id="report"></div>`;
