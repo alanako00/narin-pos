@@ -10,15 +10,18 @@ On Ubuntu x64, Market.Desktop loads embedded HTML, CSS, JavaScript and SVG in a 
 
 ## Module boundaries
 
+For the complete dependency graph, transaction flow and verification results, see the [Phase 2 report](Phase-2.md).
+
 | Boundary | Current implementation |
 | --- | --- |
 | Windows | Market.Windows includes the WPF window, report exporter and printing. The installer chooses the native processor build. |
 | Ubuntu | Program.cs manages the window, lease, export dialogs, printing and restore. DesktopSession.cs dispatches store operations. Thermal.cs frames raster jobs. |
 | Legacy web | Market.Web/Program.cs selects the SQLite store, validates host, origin, request headers and sessions, and exposes the restore command. |
 | Browser | app.js coordinates navigation and events. ui.js and languages.js supply display helpers. register.js, inventory.js, admin.js, insights.js, reports.js and pdf.js own separate workflows. |
-| Domain contracts | Models.cs and Ports.cs contain storage-neutral records and interfaces. Web handlers use IStore, including IRegister and IInventory. |
-| Transactional operations | Shop implements these contracts across Sales, Catalog, Inventory, Serials, Shifts, Accounts, Invoices, Insights and Reports. One operation owns the whole write transaction. |
-| Storage and migrations | Database.cs owns connections, snapshots and recovery. Schema.sql is the original schema, Upgrade.sql migrates from version 1. Both are embedded resources. |
+| Domain contracts | Models.cs and Ports.cs define records and use cases. The hosts use IStore. PostingContracts.cs defines internal operations that join a transaction. |
+| Business operations | Shop.cs wires the modules and delegates existing calls. Payments coordinates checkout, Purchases coordinates receiving and Setup coordinates first use. Other modules own the rules for their areas. |
+| Transactions and storage | Infrastructure/StoreDatabase.cs owns store initialization, write transactions and restore. StoreSession provides the current connection to typed SQL adapters in Infrastructure/Data. BackupService and Validation verify copies. Embedded SQL resources cover versions 1 through 10. |
+| Store options | IFeaturePolicy uses the current session to check manager rights and existing warranty, variant and debt reminder switches. Other settings continue to use the existing checks in each host and module. |
 | Exports | Workbook.cs writes Open XML from an Overview snapshot. The PDF generator renders the current report in the browser, including right-to-left scripts. |
 
 ## Accounting and invariants

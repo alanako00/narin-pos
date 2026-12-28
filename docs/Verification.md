@@ -8,7 +8,8 @@ Run the commands in README.md on an isolated development machine. The automated 
 
 | Area | Evidence and expected result |
 | --- | --- |
-| .NET business and integration tests | 77 cases including the original 54 and the new StabilityTests and PerformanceTests. Cover rollback, competing checkouts, retries, role checks, password recovery, partial refunds, weighted items, drawer reconciliation, expenses, expiry, receiving, schema 1–10 restores, corrupted snapshots and workbook XML. See the [Phase 1 report](Phase-1.md) for reproduction and limitations. |
+| .NET regression tests | Run from a source checkout. Keep the 77 [Phase 1 cases](Phase-1.md) covering rollback, competing checkouts, retries, permissions, password recovery, partial refunds, weights, drawer reconciliation, expenses, expiry, receiving, restores of versions 1–10, damaged snapshots and workbook XML. |
+| Architecture and integration | 10 additional tests bring the suite to 87. Check module ownership, dependency cycles, SQL and transaction boundaries, failed postings, tender splits, expiry dates, catalog options, store isolation, cashier access and stale quotes. See the [Phase 2 results](Phase-2.md). |
 | Desktop | tests/desktop-linux.sh checks a disposable Ubuntu x64 application window, keyboard checkout, no listening TCP socket, both report exports, backup, forced shutdown, restart and restore. |
 | Browser | tests/browser.cjs exercises owner setup, scanning, checkout, receipt PDF, refund, report downloads and expenses, supplier and product creation, stock alerts, weighted order receipt and mixed payment, shift close, role navigation, recovery-code generation, language direction and narrow viewport. It rejects unexpected application requests to other origins. |
 | Optional features | tests/serial-browser.cjs checks registration, serial sales and returns, invoices, warranty coverage, variant inventory, debt reminders, repayments, reports, Excel exports and feature switches. |
